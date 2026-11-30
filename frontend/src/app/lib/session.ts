@@ -110,6 +110,11 @@ export function useIsClient(): boolean {
   return useSyncExternalStore(noSubscription, () => true, () => false);
 }
 
+/** A query-string value from the current URL (null during server rendering). */
+export function useQueryParam(name: string): string | null {
+  return useSyncExternalStore(noSubscription, () => new URLSearchParams(window.location.search).get(name), () => null);
+}
+
 /** The sign-in page's reason message, read from the URL once in the browser. */
 export function useSignInReason(): string | null {
   return useSyncExternalStore(noSubscription, signInReasonMessage, () => null);

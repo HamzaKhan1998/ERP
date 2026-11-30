@@ -1,0 +1,144 @@
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+/* Matches the small uppercase field labels used by the app's forms. */
+.label {
+  color: #52646a;
+  font-size: 0.74rem;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.control {
+  position: relative;
+}
+
+.control .input {
+  width: 100%;
+  min-height: 42px;
+  /* Room on the right for the clear button and the dropdown arrow. */
+  padding: 10px 62px 10px 12px;
+  border: 1px solid #c7d7d7;
+  border-radius: 0;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%234b6168' stroke-width='1.6'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+  color: #15252b;
+  font: inherit;
+  font-size: 0.92rem;
+}
+
+.control .input:focus {
+  outline: 2px solid #17716b;
+  outline-offset: 1px;
+  border-color: #17716b;
+}
+
+.control .input:disabled {
+  background-color: #f2f6f6;
+  color: #5d7379;
+}
+
+.control .clear {
+  position: absolute;
+  top: 7px;
+  right: 30px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #4b6168;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.control .clear:hover,
+.control .clear:focus-visible {
+  background: #e3efee;
+  color: #15252b;
+}
+
+/* Selectors are prefixed with .control so page-level rules such as `.form input` cannot override them. */
+
+.selectedDescription {
+  display: block;
+  margin-top: 4px;
+  color: #5d7379;
+  font-size: 0.78rem;
+}
+
+.list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid #b9cdd0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(21, 37, 43, 0.16);
+  list-style: none;
+}
+
+.group {
+  padding: 8px 10px 4px;
+  color: #17716b;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.option span {
+  font-size: 0.9rem;
+  color: #15252b;
+}
+
+.option small {
+  color: #5d7379;
+  font-size: 0.76rem;
+}
+
+.option.active {
+  background: #e3efee;
+}
+
+.option[aria-selected='true'] span {
+  font-weight: 800;
+}
+
+.empty {
+  padding: 10px;
+  color: #5d7379;
+  font-size: 0.85rem;
+}

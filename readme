@@ -55,6 +55,14 @@ A review of the code against this README found places where the behavior did not
 - The home page (`/`) replaces the placeholder dashboard. It shows each user what needs their action, a document register summary, and recent activity (see **Navigation and Home Page** below). Everyone lands there after signing in.
 - New endpoint `GET /auth/me` returns the signed-in user's profile; the login response also includes the user's name and designation.
 
+**Pickers instead of pasted IDs and typed emails**
+
+- Prepared By, Reviewed By, and Approved By are chosen from a searchable list of the company's people. People whose designation matches the card's designation are suggested first.
+- New Change Requests pick the document from a searchable list of approved and published documents. A document's page has a **Raise change request** button that opens the form with that document already selected.
+- The form template builder picks its optional parent procedure or work instruction from a searchable list.
+- Pickers support typing to filter, arrow keys, Enter, and Escape, and are labelled for screen readers. If the list cannot be loaded, the form falls back to typing the email or ID.
+- New endpoint `GET /directory/people` lists the people in the signed-in user's tenant (excluding suspended accounts) for any tenant user, so non-admins can fill in approval chains.
+
 ### Completed in the previous cycle
 
 - Added authenticated file downloads to the Document Master List detail view.
@@ -663,7 +671,7 @@ Form revisions do not yet have an approval step: new templates stay at revision 
 
 The current service behavior returns top-level `fields` from the current or latest template version to keep existing frontend pages compatible while preserving the full version list for richer workflows.
 
-Level 4 templates can optionally link to a parent procedure or work instruction (enter the document ID in the template builder). `FILE` fields accept PDF, JPEG, and PNG uploads after a quality record is created:
+Level 4 templates can optionally link to a parent procedure or work instruction (chosen from a searchable list in the template builder). `FILE` fields accept PDF, JPEG, and PNG uploads after a quality record is created:
 
 ```text
 POST /files/records/:recordId
@@ -682,8 +690,8 @@ http://localhost:3001/documents/procedures/new
 The current UI includes:
 
 - document title, control number, issue/revision, review interval, department, and effective date
-- Prepared By, Reviewed By, and Approved By assignment cards
-- organizational designation selection for the approval chain
+- Prepared By, Reviewed By, and Approved By assignment cards, each with a searchable people picker (from `GET /directory/people`)
+- organizational designation selection for the approval chain; people with the selected designation are suggested first
 - Purpose, Scope, Responsibilities, and Procedure fields
 - Records and related-document fields
 - applicable standard and clause reference
@@ -741,7 +749,7 @@ POST /documents/change-requests/:id/review
 POST /documents/change-requests/:id/incorporate
 ```
 
-The workflow captures the approved document, existing requirement, proposed change, and reason for change. A tenant user submits the request as `SUBMITTED`. A General Manager or Management Representative in the same tenant can accept it as `ACCEPTED_FOR_CHANGE` or reject it, with reviewer identity, comment, and timestamp persisted.
+The workflow captures the approved document (chosen from a list of approved and published documents, or pre-selected from the document's **Raise change request** button), existing requirement, proposed change, and reason for change. A tenant user submits the request as `SUBMITTED`. A General Manager or Management Representative in the same tenant can accept it as `ACCEPTED_FOR_CHANGE` or reject it, with reviewer identity, comment, and timestamp persisted.
 
 Incorporating an accepted request (by the requester or a Tenant Admin) creates the next draft version, copies the original Prepared By / Reviewed By / Approved By assignments and review interval, and links the new version back to the request. The previous version stays `CURRENT` and in force while the new revision completes the normal approval and publication cycle. Only one revision of a document can be in progress at a time.
 
