@@ -29,6 +29,7 @@ const isTenantUser = (user: SessionUser) => user.scope === 'TENANT_USER';
 const isPlatformAdmin = (user: SessionUser) => user.scope === 'PLATFORM_ADMIN';
 
 const NAV_ITEMS: NavItem[] = [
+  { href: '/', label: 'Home', show: () => true },
   { href: '/platform-admin', label: 'Tenants', show: isPlatformAdmin },
   { href: '/workspace', label: 'My work', show: isTenantUser },
   { href: '/documents', label: 'Documents', show: () => true },

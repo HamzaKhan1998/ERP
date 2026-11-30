@@ -48,6 +48,13 @@ A review of the code against this README found places where the behavior did not
 - Downloading a file whose stored content is missing returns 404 instead of crashing the backend.
 - Permission failures return 403 and conflicts with a record's current state return 409. See **Error responses** below.
 
+**Navigation and home page**
+
+- Every page except sign-in has a shared header with links for the signed-in user's role, the current page highlighted, the user's name and role, and **Sign out**.
+- When an API call reports that the session is no longer valid (401), the user is sent to the right sign-in page with a message, and returns to the page they were on after signing in.
+- The home page (`/`) replaces the placeholder dashboard. It shows each user what needs their action, a document register summary, and recent activity (see **Navigation and Home Page** below). Everyone lands there after signing in.
+- New endpoint `GET /auth/me` returns the signed-in user's profile; the login response also includes the user's name and designation.
+
 ### Completed in the previous cycle
 
 - Added authenticated file downloads to the Document Master List detail view.
@@ -806,6 +813,29 @@ The Platform Admin login asks for:
 - password
 
 This separation reflects the security boundary in the product. Tenant users enter one company workspace, while the Platform Admin can manage the platform and all client tenants.
+
+### Navigation and Home Page
+
+After signing in, everyone lands on the home page (`/`). The shared header links to the pages each role can use:
+
+| Role | Header links |
+|---|---|
+| Tenant user | Home, My work, Documents, Approvals, Change requests, Periodic reviews, Forms, Audit log |
+| Tenant Admin | The tenant user links plus **Members** |
+| Platform Admin | Home, Tenants, Documents, Change requests, Periodic reviews, Audit log |
+
+The home page is built from the existing APIs and adapts to the role:
+
+- **Tenant users** see cards for documents awaiting their approval, training to complete (with overdue count), and unread updates, plus their own open change requests.
+- **General Managers and Management Representatives** also see periodic reviews due and change requests waiting for their review. **Tenant Admins** also see periodic reviews due and approved versions ready to publish.
+- A **Needs your attention** list combines these into actions, with approvals and overdue training first.
+- A **Document register** summary (published, pending approval, approved but not published, draft or returned) and the latest **audit activity**.
+- **Platform Admin** sees tenant counts by status, tenants without a Tenant Admin, open change requests across tenants, the register summary, and recent activity.
+- Signed-out visitors see a short introduction with links to both sign-in pages.
+
+Each section loads independently, so if one API fails the rest of the page still works and that section says it could not be loaded.
+
+The session token is kept in the browser's local storage (`erp_access_token`). Signing out removes it.
 
 The backend authentication endpoints are:
 

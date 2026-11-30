@@ -67,11 +67,10 @@ export function loginPathFor(scope: SessionScope | undefined) {
 
 /** The page each role should see first after signing in. */
 export function landingPathFor(user: Pick<SessionUser, 'scope' | 'isTenantAdmin' | 'designation'>) {
-  if (user.scope === 'PLATFORM_ADMIN') return '/platform-admin';
-  if (user.isTenantAdmin) return '/tenant-admin';
-  const designation = (user.designation ?? '').toLowerCase();
-  if (designation.includes('ceo') || designation.includes('managing director')) return '/documents/approvals';
-  return '/workspace';
+  // The home page adapts to each role (approvals for approvers, reviews for GMs and
+  // Management Representatives, tenant health for the Platform Admin), so everyone starts there.
+  void user;
+  return '/';
 }
 
 /** Accepts a post-login redirect only if it is a path on this site. */
