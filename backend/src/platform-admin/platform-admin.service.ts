@@ -36,21 +36,14 @@ export class PlatformAdminService {
     return tenant;
   }
 
-  async createTenant(dto: CreateTenantDto) {
-    try {
-      return await this.prisma.tenant.create({ data: dto });
-    } catch (error) {
-      throw new ConflictException('Tenant name, slug, or subdomain already exists');
-    }
+  // A duplicate slug or subdomain is reported as 409 by PrismaExceptionFilter.
+  createTenant(dto: CreateTenantDto) {
+    return this.prisma.tenant.create({ data: dto });
   }
 
   async updateTenant(id: string, dto: UpdateTenantDto) {
     await this.ensureTenant(id);
-    try {
-      return await this.prisma.tenant.update({ where: { id }, data: dto });
-    } catch (error) {
-      throw new ConflictException('Tenant name, slug, or subdomain already exists');
-    }
+    return this.prisma.tenant.update({ where: { id }, data: dto });
   }
 
   async assignTenantAdmin(id: string, dto: AssignTenantAdminDto, actor: AuthenticatedUser) {

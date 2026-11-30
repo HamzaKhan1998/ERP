@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import {
   ApprovalDecisionType,
   DocumentLevel,
@@ -49,9 +56,9 @@ export class DocumentsService {
     }
 
     const [preparedBy, reviewedBy, approvedBy] = await Promise.all([
-      this.findUser(dto.preparedByEmail, tenant.id),
-      this.findUser(dto.reviewedByEmail, tenant.id),
-      this.findUser(dto.approvedByEmail, tenant.id),
+      this.findAssignee(dto.preparedByEmail, tenant.id, 'Prepared By'),
+      this.findAssignee(dto.reviewedByEmail, tenant.id, 'Reviewed By'),
+      this.findAssignee(dto.approvedByEmail, tenant.id, 'Approved By'),
     ]);
 
     const document = await this.prisma.document.create({
@@ -163,7 +170,7 @@ export class DocumentsService {
     this.assertTenantAccess(document.tenantId, actor);
 
     if (document.status !== DocumentStatus.DRAFT && document.status !== DocumentStatus.RETURNED_FOR_CORRECTION) {
-      throw new BadRequestException('Only draft or returned documents can be submitted');
+      throw new ConflictException('Only draft or returned documents can be submitted');
     }
 
     const latestVersion = await this.prisma.documentVersion.findFirst({
@@ -172,7 +179,7 @@ export class DocumentsService {
     });
 
     if (!latestVersion) {
-      throw new BadRequestException('Document has no version to submit');
+      throw new ConflictException('Document has no version to submit');
     }
 
     return this.prisma.$transaction(async (transaction) => {
@@ -188,7 +195,7 @@ export class DocumentsService {
   }
 
   async getApprovalQueue(actor: AuthenticatedUser) {
-    const user = await this.findUser(actor.email, actor.tenantId ?? undefined);
+    const user = await this.actorUser(actor);
 
     return this.prisma.workflowAssignment.findMany({
       where: {
@@ -216,7 +223,7 @@ export class DocumentsService {
   }
 
   async recordDecision(versionId: string, dto: DocumentDecisionDto, actor: AuthenticatedUser) {
-    const user = await this.findUser(actor.email, actor.tenantId ?? undefined);
+    const user = await this.actorUser(actor);
     const assignment = await this.prisma.workflowAssignment.findFirst({
       where: {
         versionId,
@@ -227,13 +234,13 @@ export class DocumentsService {
     });
 
     if (!assignment) {
-      throw new BadRequestException('This user is not assigned as the approver for this version');
+      throw new ForbiddenException('You are not the assigned approver for this version');
     }
     if (assignment.version.status !== 'DRAFT' || assignment.version.document.status !== DocumentStatus.PENDING_APPROVAL) {
-      throw new BadRequestException('Only a draft version can receive an approval decision');
+      throw new ConflictException('Only a version awaiting approval can receive a decision');
     }
     if (!user.tenantId) {
-      throw new BadRequestException('A tenant approver is required');
+      throw new ForbiddenException('A tenant approver is required');
     }
     this.assertTenantAccess(user.tenantId, actor);
 
@@ -282,11 +289,11 @@ export class DocumentsService {
     }
     this.assertTenantAccess(version.document.tenantId, actor);
 
-    if (version.status !== 'APPROVED' || version.document.status !== DocumentStatus.APPROVED || version.approvals.length === 0) {
-      throw new BadRequestException('Only an approved version can be published');
-    }
     if (!actor.isTenantAdmin && actor.scope !== 'PLATFORM_ADMIN') {
-      throw new BadRequestException('Only a Tenant Admin or Platform Admin can publish a version');
+      throw new ForbiddenException('Only a Tenant Admin or Platform Admin can publish a version');
+    }
+    if (version.status !== 'APPROVED' || version.document.status !== DocumentStatus.APPROVED || version.approvals.length === 0) {
+      throw new ConflictException('Only an approved version can be published');
     }
 
     // Revisions created from a change request have no dates yet; they take effect
@@ -359,7 +366,7 @@ export class DocumentsService {
     this.assertTenantAccess(document.tenantId, actor);
 
     if (document.status !== DocumentStatus.APPROVED && document.status !== DocumentStatus.PUBLISHED) {
-      throw new BadRequestException('Only an approved document can receive a change request');
+      throw new ConflictException('Only an approved document can receive a change request');
     }
 
     const changeRequest = await this.prisma.changeRequest.create({
@@ -411,13 +418,13 @@ export class DocumentsService {
     }
     this.assertTenantAccess(request.tenantId, actor);
 
-    const reviewer = await this.findUser(actor.email, request.tenantId);
+    const reviewer = await this.actorUser(actor);
     const designation = reviewer.designation?.toLowerCase() ?? '';
     if (!designation.includes('general manager') && !designation.includes('management representative')) {
-      throw new BadRequestException('Only a General Manager or Management Representative can review a change request');
+      throw new ForbiddenException('Only a General Manager or Management Representative can review a change request');
     }
     if (request.status !== 'SUBMITTED') {
-      throw new BadRequestException('This change request has already been reviewed');
+      throw new ConflictException('This change request has already been reviewed');
     }
 
     const reviewed = await this.prisma.changeRequest.update({
@@ -457,14 +464,14 @@ export class DocumentsService {
     }
     this.assertTenantAccess(request.tenantId, actor);
 
-    if (request.status !== 'ACCEPTED_FOR_CHANGE') {
-      throw new BadRequestException('Only an accepted change request can be incorporated');
-    }
     if (!actor.isTenantAdmin && actor.sub !== request.requestedById && actor.scope !== 'PLATFORM_ADMIN') {
-      throw new BadRequestException('Only the requester or Tenant Admin can incorporate this change');
+      throw new ForbiddenException('Only the requester or a Tenant Admin can incorporate this change');
+    }
+    if (request.status !== 'ACCEPTED_FOR_CHANGE') {
+      throw new ConflictException('Only an accepted change request can be incorporated');
     }
     if (request.document.status !== DocumentStatus.PUBLISHED && request.document.status !== DocumentStatus.APPROVED) {
-      throw new BadRequestException(
+      throw new ConflictException(
         request.document.status === DocumentStatus.RETIRED
           ? 'A retired document cannot be revised'
           : 'A revision of this document is already in progress',
@@ -477,7 +484,7 @@ export class DocumentsService {
       select: { id: true },
     });
     if (newerRevision) {
-      throw new BadRequestException('A newer revision of this document already exists; raise a new change request against the current version');
+      throw new ConflictException('A newer revision of this document already exists; raise a new change request against the current version');
     }
 
     const nextRevision = request.sourceVersion.revisionNumber + 1;
@@ -573,13 +580,13 @@ export class DocumentsService {
     }
     this.assertTenantAccess(version.document.tenantId, actor);
     if (version.document.status === DocumentStatus.RETIRED) {
-      throw new BadRequestException('A retired document is not subject to periodic review');
+      throw new ConflictException('A retired document is not subject to periodic review');
     }
 
-    const reviewer = await this.findUser(actor.email, version.document.tenantId);
+    const reviewer = await this.actorUser(actor);
     const designation = reviewer.designation?.toLowerCase() ?? '';
     if (!reviewer.isTenantAdmin && !designation.includes('general manager') && !designation.includes('management representative')) {
-      throw new BadRequestException('Only a Tenant Admin, General Manager, or Management Representative can complete a periodic review');
+      throw new ForbiddenException('Only a Tenant Admin, General Manager, or Management Representative can complete a periodic review');
     }
 
     if (dto.outcome === 'REVISION_REQUIRED') {
@@ -660,12 +667,23 @@ export class DocumentsService {
     return next;
   }
 
-  private async findUser(email: string, tenantId?: string) {
-    const user = await this.prisma.user.findFirst({
-      where: { email, ...(tenantId ? { tenantId } : {}) },
-    });
+  /** The signed-in user's account. Looked up by ID: the JWT guard has already confirmed it exists. */
+  private async actorUser(actor: AuthenticatedUser) {
+    const user = await this.prisma.user.findUnique({ where: { id: actor.sub } });
     if (!user) {
-      throw new NotFoundException(`User not found for email: ${email}`);
+      throw new UnauthorizedException('Account not found');
+    }
+    return user;
+  }
+
+  /** A user named in the request body for a workflow role; a bad value is a client error (400). */
+  private async findAssignee(email: string, tenantId: string, role: string) {
+    const user = await this.prisma.user.findFirst({ where: { email, tenantId } });
+    if (!user) {
+      throw new BadRequestException(`${role}: no user with email ${email} in this tenant`);
+    }
+    if (user.status === 'SUSPENDED') {
+      throw new BadRequestException(`${role}: ${email} is suspended and cannot be assigned`);
     }
     return user;
   }

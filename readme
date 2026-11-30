@@ -41,6 +41,13 @@ A review of the code against this README found places where the behavior did not
 - The template builder can link a form to its parent procedure or work instruction.
 - Saving a form template or a Change Request no longer replaces the success message with an error.
 
+**API error responses**
+
+- Every request body is validated (required fields, email formats, IDs, dates, and allowed values). Previously a missing field could be silently ignored, for example assigning an arbitrary user when an approver email was omitted, or treating any decision other than `APPROVED` as a return for correction.
+- Database errors are returned as 400, 404, or 409 instead of 500 (for example, a duplicate control number is a 409).
+- Downloading a file whose stored content is missing returns 404 instead of crashing the backend.
+- Permission failures return 403 and conflicts with a record's current state return 409. See **Error responses** below.
+
 ### Completed in the previous cycle
 
 - Added authenticated file downloads to the Document Master List detail view.
@@ -855,6 +862,19 @@ Authenticated Tenant Admin /tenant-admin/members: 200
 ```
 
 The remaining security work is to add role-specific document authorization and implement MFA, session management, and token revocation.
+
+### Error responses
+
+Errors are returned as JSON with `statusCode`, a readable `message`, and `error`. Request bodies are validated with `class-validator`; properties that are not part of a request are dropped.
+
+| Status | Meaning | Examples |
+|---|---|---|
+| 400 Bad Request | The request is missing a value or has an invalid one | Missing email, invalid decision or outcome, bad date, unknown role, Prepared By email not found in the tenant, invalid file type |
+| 401 Unauthorized | Not signed in, or the account can no longer be used | Wrong password, missing or expired token, suspended user or tenant |
+| 403 Forbidden | Signed in but not allowed to do this | Not the assigned approver, not a Tenant Admin when publishing, not a GM or Management Representative when reviewing, removing your own admin role |
+| 404 Not Found | The record does not exist, or belongs to another tenant | Unknown document ID, a file whose stored content is missing |
+| 409 Conflict | Clashes with existing data or the record's current state | Duplicate control number, slug, or email; change request already reviewed; revision already in progress; only an approved version can be published |
+| 413 Payload Too Large | Upload over 10 MB | |
 
 ### Document and Approval API
 

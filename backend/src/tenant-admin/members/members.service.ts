@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditLogService } from '../../audit-log/audit-log.service.js';
 import type { AuthenticatedUser } from '../../auth/guards/jwt-auth.guard.js';
@@ -71,7 +71,7 @@ export class MembersService {
       return null;
     }
     if (dto.role && dto.role !== TENANT_ADMIN_ROLE && memberId === actor.sub) {
-      throw new BadRequestException('You cannot remove your own Tenant Admin role');
+      throw new ForbiddenException('You cannot remove your own Tenant Admin role');
     }
 
     const member = await this.prisma.user.update({
@@ -100,7 +100,7 @@ export class MembersService {
       return false;
     }
     if (memberId === actor.sub) {
-      throw new BadRequestException('You cannot remove yourself');
+      throw new ForbiddenException('You cannot remove yourself');
     }
 
     await this.prisma.user.update({ where: { id: memberId }, data: { status: 'SUSPENDED', isTenantAdmin: false } });

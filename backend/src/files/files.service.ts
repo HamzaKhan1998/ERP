@@ -1,6 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FileAssetModel } from '../../generated/prisma/models.js';
 import { FileAssetUploadStatus } from '../../generated/prisma/enums.js';
@@ -41,6 +41,7 @@ function extensionForMimeType(mimeType: string) {
 @Injectable()
 export class FilesService {
   private readonly storageRoot = join(process.cwd(), 'storage', 'uploads');
+  private readonly logger = new Logger(FilesService.name);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -198,7 +199,15 @@ export class FilesService {
     const file = await this.prisma.fileAsset.findUnique({ where: { id: fileId } });
     if (!file) throw new NotFoundException('File not found');
     if (actor.scope !== 'PLATFORM_ADMIN' && file.tenantId !== actor.tenantId) throw new NotFoundException('File not found');
-    if (file.uploadStatus !== FileAssetUploadStatus.ACTIVE) throw new BadRequestException('File is not available for download');
+    if (file.uploadStatus !== FileAssetUploadStatus.ACTIVE) throw new ConflictException('File is not available for download');
+
+    const path = join(this.storageRoot, file.storageKey);
+    try {
+      await access(path);
+    } catch {
+      this.logger.error(`Stored content missing for file ${file.id} at ${file.storageKey}`);
+      throw new NotFoundException('File content is missing from storage');
+    }
 
     await this.auditLog.record({
       actor,
@@ -212,6 +221,6 @@ export class FilesService {
       },
     });
 
-    return { file, path: join(this.storageRoot, file.storageKey) };
+    return { file, path };
   }
 }

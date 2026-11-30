@@ -42,8 +42,19 @@ export class FilesController {
     @Res() response: Response,
   ) {
     const { file, path } = await this.filesService.getForDownload(fileId, request.user);
-    response.setHeader('Content-Type', file.mimeType);
-    response.setHeader('Content-Disposition', `attachment; filename="${file.originalName.replace(/"/g, '')}"`);
-    createReadStream(path).pipe(response);
+    const stream = createReadStream(path);
+    // Without an error listener a failed read would crash the whole process.
+    stream.on('error', () => {
+      if (!response.headersSent) {
+        response.status(500).json({ statusCode: 500, message: 'File could not be read', error: 'Internal Server Error' });
+      } else {
+        response.destroy();
+      }
+    });
+    stream.once('open', () => {
+      response.setHeader('Content-Type', file.mimeType);
+      response.setHeader('Content-Disposition', `attachment; filename="${file.originalName.replace(/["\\\r\n]/g, '')}"`);
+      stream.pipe(response);
+    });
   }
 }
