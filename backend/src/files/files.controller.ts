@@ -6,13 +6,16 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
 import { FilesService } from './files.service.js';
 
+// Matches the per-type limit enforced in FilesService; rejects oversized uploads before buffering them.
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 @Controller('files')
 @UseGuards(JwtAuthGuard)
 export class FilesController {
   constructor(private readonly filesService: FilesService) {}
 
   @Post('documents/:documentId')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
   upload(
     @Req() request: AuthenticatedRequest,
     @Param('documentId') documentId: string,
@@ -23,7 +26,7 @@ export class FilesController {
   }
 
   @Post('records/:recordId')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
   uploadForRecord(
     @Req() request: AuthenticatedRequest,
     @Param('recordId') recordId: string,

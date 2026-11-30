@@ -155,8 +155,16 @@ export class FormsService {
       const version = await this.prisma.documentVersion.findFirst({ where: { id: dto.versionId, document: { tenantId: actor.tenantId } } });
       if (!version || (dto.documentId && version.documentId !== dto.documentId)) throw new NotFoundException('Record version is not valid for this tenant or document');
     }
-    const missing = template.fields.filter((field) => field.required && (dto.values[field.fieldKey] === undefined || dto.values[field.fieldKey] === ''));
+    const values = dto.values ?? {};
+    const missing = template.fields.filter((field) => field.required && (values[field.fieldKey] === undefined || values[field.fieldKey] === ''));
     if (missing.length) throw new BadRequestException(`Required fields missing: ${missing.map((field) => field.label).join(', ')}`);
+    const invalidChoice = template.fields.find((field) => {
+      const value = values[field.fieldKey];
+      if (field.type !== FormFieldType.SELECT || value === undefined || value === '') return false;
+      const options = Array.isArray(field.optionsJson) ? field.optionsJson.map(String) : [];
+      return !options.includes(String(value));
+    });
+    if (invalidChoice) throw new BadRequestException(`"${invalidChoice.label}" must be one of the listed options`);
 
     return this.prisma.qualityRecord.create({
       data: {
@@ -166,7 +174,7 @@ export class FormsService {
         documentId: dto.documentId,
         versionId: dto.versionId,
         completedById: actor.sub,
-        values: dto.values as Prisma.InputJsonObject,
+        values: values as Prisma.InputJsonObject,
       },
       include: { template: true, formVersion: true, completedBy: true },
     });

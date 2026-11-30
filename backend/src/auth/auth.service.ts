@@ -20,7 +20,7 @@ export class AuthService {
       include: { tenant: true },
     });
 
-    if (!user || !user.passwordHash || user.status !== 'ACTIVE' || !user.tenant) {
+    if (!user || !user.passwordHash || user.status !== 'ACTIVE' || !user.tenant || user.tenant.status === 'SUSPENDED') {
       throw new UnauthorizedException('Invalid tenant credentials');
     }
 

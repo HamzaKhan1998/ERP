@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
 import { PlatformAdminGuard } from '../auth/guards/platform-admin.guard.js';
 import { AssignTenantAdminDto, CreateTenantDto, UpdateTenantDto, UpdateTenantStatusDto } from './dto/platform-admin.dto.js';
 import { PlatformAdminService } from './platform-admin.service.js';
@@ -22,8 +23,8 @@ export class PlatformAdminController {
   updateTenant(@Param('id') id: string, @Body() dto: UpdateTenantDto) { return this.platformAdminService.updateTenant(id, dto); }
 
   @Post(':id/admin')
-  assignTenantAdmin(@Param('id') id: string, @Body() dto: AssignTenantAdminDto) { return this.platformAdminService.assignTenantAdmin(id, dto); }
+  assignTenantAdmin(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() dto: AssignTenantAdminDto) { return this.platformAdminService.assignTenantAdmin(id, dto, request.user); }
 
   @Patch(':id/status')
-  updateStatus(@Param('id') id: string, @Body() dto: UpdateTenantStatusDto) { return this.platformAdminService.updateStatus(id, dto); }
+  updateStatus(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() dto: UpdateTenantStatusDto) { return this.platformAdminService.updateStatus(id, dto, request.user); }
 }

@@ -35,6 +35,14 @@ export async function getDocument(id: string) {
   return body;
 }
 
+export async function publishVersion(versionId: string) {
+  const token = window.localStorage.getItem('erp_access_token');
+  const response = await fetch(`${API_BASE_URL}/documents/versions/${versionId}/publish`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.message || 'Version could not be published');
+  return body;
+}
+
 export async function downloadFile(fileId: string) {
   const token = window.localStorage.getItem('erp_access_token');
   const response = await fetch(`${API_BASE_URL}/files/${fileId}/download`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });

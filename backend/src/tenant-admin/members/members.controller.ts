@@ -55,8 +55,6 @@ export class MembersController {
    */
   @Post()
   async createMember(@Req() request: AuthenticatedRequest, @Body() dto: CreateMemberDto): Promise<MemberResponseDto> {
-    const tenantId = request.user.tenantId as string;
-
     if (!dto.email || !dto.role || !dto.designation) {
       throw new HttpException(
         'Email, role, and designation are required',
@@ -64,7 +62,7 @@ export class MembersController {
       );
     }
 
-    return this.membersService.createMember(tenantId, dto);
+    return this.membersService.createMember(request.user, dto);
   }
 
   /**
@@ -77,13 +75,7 @@ export class MembersController {
     @Param('id') memberId: string,
     @Body() dto: UpdateMemberDto,
   ): Promise<MemberResponseDto> {
-    const tenantId = request.user.tenantId as string;
-
-    const updated = await this.membersService.updateMember(
-      tenantId,
-      memberId,
-      dto,
-    );
+    const updated = await this.membersService.updateMember(request.user, memberId, dto);
 
     if (!updated) {
       throw new HttpException('Member not found', HttpStatus.NOT_FOUND);
@@ -98,9 +90,7 @@ export class MembersController {
    */
   @Delete(':id')
   async deleteMember(@Req() request: AuthenticatedRequest, @Param('id') memberId: string): Promise<{ success: boolean }> {
-    const tenantId = request.user.tenantId as string;
-
-    const success = await this.membersService.deleteMember(tenantId, memberId);
+    const success = await this.membersService.deleteMember(request.user, memberId);
 
     if (!success) {
       throw new HttpException('Member not found', HttpStatus.NOT_FOUND);

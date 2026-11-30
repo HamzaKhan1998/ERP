@@ -10,7 +10,8 @@ export default function NewChangeRequestPage() {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     setSaving(true);
     setMessage(null);
     try {
@@ -21,7 +22,7 @@ export default function NewChangeRequestPage() {
         reason: String(form.get('reason')),
       });
       setMessage('Change request submitted for Management Representative review.');
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Change request could not be submitted');
     } finally {

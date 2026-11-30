@@ -13,10 +13,12 @@ export class AuditLogService {
     entityType: string;
     entityId?: string;
     details?: Record<string, unknown>;
+    /** Tenant the action belongs to, when it differs from the actor's (e.g. Platform Admin actions). */
+    tenantId?: string | null;
   }) {
     return this.prisma.auditLog.create({
       data: {
-        tenantId: data.actor.tenantId,
+        tenantId: data.tenantId !== undefined ? data.tenantId : data.actor.tenantId,
         actorId: data.actor.sub,
         action: data.action,
         entityType: data.entityType,

@@ -120,7 +120,8 @@ export default function TenantAdminPage() {
 
     try {
       await deleteMember(memberId);
-      setMembers((prev) => prev.filter((m) => m.id !== memberId));
+      // Removal is a soft suspension on the server, so keep the row and show it as inactive.
+      setMembers((prev) => prev.map((m) => (m.id === memberId ? { ...m, status: 'inactive' } : m)));
     } catch (err) {
       alert(
         err instanceof Error ? err.message : 'Failed to delete member',

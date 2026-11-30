@@ -116,11 +116,11 @@ export class FilesService {
 
     await this.auditLog.record({
       actor,
-      action: 'EVIDENCE_SCAN_PASSED',
+      action: 'EVIDENCE_VALIDATION_PASSED',
       entityType: 'FileAsset',
       entityId: created.id,
       details: {
-        mode: 'signature_and_mime_validation',
+        mode: 'signature_and_mime_validation', malwareScan: 'NOT_PERFORMED',
       },
     });
 
@@ -183,11 +183,11 @@ export class FilesService {
 
     await this.auditLog.record({
       actor,
-      action: 'EVIDENCE_SCAN_PASSED',
+      action: 'EVIDENCE_VALIDATION_PASSED',
       entityType: 'FileAsset',
       entityId: created.id,
       details: {
-        mode: 'signature_and_mime_validation',
+        mode: 'signature_and_mime_validation', malwareScan: 'NOT_PERFORMED',
       },
     });
 

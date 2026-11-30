@@ -99,7 +99,8 @@ export async function updateMember(
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to update member: ${response.statusText}`);
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || `Failed to update member: ${response.statusText}`);
   }
 
   return response.json();
@@ -115,6 +116,7 @@ export async function deleteMember(id: string): Promise<void> {
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to delete member: ${response.statusText}`);
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || `Failed to delete member: ${response.statusText}`);
   }
 }
