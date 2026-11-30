@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PlatformLoginDto, TenantLoginDto } from './dto/login.dto.js';
+import type { AuthenticatedUser } from './guards/jwt-auth.guard.js';
 
 @Injectable()
 export class AuthService {
@@ -49,9 +50,32 @@ export class AuthService {
     return this.issueToken(user, 'PLATFORM_ADMIN');
   }
 
+  /** Profile of the signed-in user, read fresh from the database (used by the frontend header). */
+  async currentUser(actor: AuthenticatedUser) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: actor.sub },
+      include: { tenant: { select: { name: true, subdomain: true } } },
+    });
+    if (!user) {
+      throw new UnauthorizedException('Account not found');
+    }
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      designation: user.designation,
+      scope: actor.scope,
+      isTenantAdmin: user.isTenantAdmin,
+      isPlatformAdmin: user.isPlatformAdmin,
+      tenant: user.tenant,
+    };
+  }
+
   private issueToken(user: {
     id: string;
     email: string;
+    name?: string;
+    designation?: string | null;
     tenantId: string | null;
     isTenantAdmin?: boolean;
     isPlatformAdmin?: boolean;
@@ -67,7 +91,8 @@ export class AuthService {
 
     return {
       accessToken: this.jwt.sign(payload),
-      user: payload,
+      // name and designation are not in the token; they let the frontend choose a landing page.
+      user: { ...payload, name: user.name, designation: user.designation ?? null },
     };
   }
 }

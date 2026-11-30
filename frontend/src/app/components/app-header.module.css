@@ -1,0 +1,162 @@
+.header {
+  background: #15252b;
+  color: #e6eff0;
+  border-bottom: 3px solid #17716b;
+}
+
+.inner {
+  width: min(1320px, 100%);
+  margin-inline: auto;
+  padding: 10px 24px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: #17716b;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.brandText {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.brandText strong {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1rem;
+}
+
+.brandText small,
+.identity small {
+  color: #9fb6ba;
+  font-size: 0.72rem;
+}
+
+.nav {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.link {
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: #c9d9dc;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.link:focus-visible,
+.brand:focus-visible,
+.signOut:focus-visible,
+.signIn:focus-visible {
+  outline: 2px solid #7fd1c7;
+  outline-offset: 2px;
+}
+
+.active {
+  background: #17716b;
+  color: #fff;
+}
+
+.active:hover {
+  background: #1b847d;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.25;
+  font-size: 0.84rem;
+  max-width: 220px;
+}
+
+.identity strong,
+.identity small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signOut,
+.signIn {
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.signOut:hover,
+.signIn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Below the width where brand, all links, and account fit on one line, give the links their own row. */
+@media (max-width: 1360px) {
+  .inner {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .nav {
+    order: 3;
+    flex-basis: 100%;
+    padding-bottom: 2px;
+  }
+}
+
+@media (max-width: 640px) {
+  .inner {
+    padding: 10px 16px;
+  }
+
+  .identity {
+    display: none;
+  }
+}
