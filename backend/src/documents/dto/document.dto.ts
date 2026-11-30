@@ -48,13 +48,13 @@ export class CreateProcedureDto {
   @Max(10)
   reviewIntervalYears?: number;
 
-  @IsEmail({}, { message: 'preparedByEmail must be a valid email address' })
+  @IsEmail({ require_tld: false }, { message: 'preparedByEmail must be a valid email address' })
   preparedByEmail: string;
 
-  @IsEmail({}, { message: 'reviewedByEmail must be a valid email address' })
+  @IsEmail({ require_tld: false }, { message: 'reviewedByEmail must be a valid email address' })
   reviewedByEmail: string;
 
-  @IsEmail({}, { message: 'approvedByEmail must be a valid email address' })
+  @IsEmail({ require_tld: false }, { message: 'approvedByEmail must be a valid email address' })
   approvedByEmail: string;
 
   @IsOptional() @IsString() purpose?: string;

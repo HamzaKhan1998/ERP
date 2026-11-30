@@ -5,7 +5,7 @@ export class TenantLoginDto {
   @IsNotEmpty()
   subdomain: string;
 
-  @IsEmail()
+  @IsEmail({ require_tld: false })
   email: string;
 
   @IsString()
@@ -14,7 +14,7 @@ export class TenantLoginDto {
 }
 
 export class PlatformLoginDto {
-  @IsEmail()
+  @IsEmail({ require_tld: false })
   email: string;
 
   @IsString()

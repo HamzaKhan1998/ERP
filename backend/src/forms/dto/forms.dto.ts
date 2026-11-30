@@ -19,7 +19,7 @@ export type FormFieldTypeValue = (typeof FORM_FIELD_TYPES)[number];
 
 export class FormFieldDefinitionDto {
   @IsString()
-  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'fieldKey may only contain letters, numbers, underscores, and hyphens' })
+  @Matches(/^\S+$/, { message: 'fieldKey must not be empty or contain spaces' })
   fieldKey: string;
 
   @IsString()

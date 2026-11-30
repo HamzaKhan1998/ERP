@@ -18,6 +18,10 @@ export class PrismaExceptionFilter implements ExceptionFilter {
 
     if (status === HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(exception.message, exception.stack);
+    } else if (exception instanceof Prisma.PrismaClientValidationError) {
+      // Request bodies are validated before reaching the database, so this usually
+      // points at a server-side bug rather than bad input; keep it visible.
+      this.logger.warn(exception.message);
     }
 
     response.status(status).json({

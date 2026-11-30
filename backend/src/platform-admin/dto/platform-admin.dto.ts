@@ -31,7 +31,7 @@ export class UpdateTenantDto {
 }
 
 export class AssignTenantAdminDto {
-  @IsEmail()
+  @IsEmail({ require_tld: false })
   email: string;
 
   @IsOptional()

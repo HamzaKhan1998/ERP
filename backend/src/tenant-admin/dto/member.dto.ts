@@ -4,7 +4,7 @@ import { IsEmail, IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator
 export const MEMBER_ROLES = ['MEMBER', 'Tenant Admin', 'Document Owner', 'Reviewer', 'Approver'] as const;
 
 export class CreateMemberDto {
-  @IsEmail()
+  @IsEmail({ require_tld: false })
   email: string;
 
   @IsIn(MEMBER_ROLES)
