@@ -464,7 +464,20 @@ export class DocumentsService {
       throw new BadRequestException('Only the requester or Tenant Admin can incorporate this change');
     }
     if (request.document.status !== DocumentStatus.PUBLISHED && request.document.status !== DocumentStatus.APPROVED) {
-      throw new BadRequestException('A revision of this document is already in progress');
+      throw new BadRequestException(
+        request.document.status === DocumentStatus.RETIRED
+          ? 'A retired document cannot be revised'
+          : 'A revision of this document is already in progress',
+      );
+    }
+    // A newer revision than this request's source means another change has already
+    // been incorporated (it may be approved but not yet published).
+    const newerRevision = await this.prisma.documentVersion.findFirst({
+      where: { documentId: request.documentId, revisionNumber: { gt: request.sourceVersion.revisionNumber } },
+      select: { id: true },
+    });
+    if (newerRevision) {
+      throw new BadRequestException('A newer revision of this document already exists; raise a new change request against the current version');
     }
 
     const nextRevision = request.sourceVersion.revisionNumber + 1;

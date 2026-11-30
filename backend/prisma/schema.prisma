@@ -143,7 +143,7 @@ model User {
   passwordHash   String?
   designation    String?
   department     String?
-  systemRole    String               @default("MEMBER")
+  systemRole     String               @default("MEMBER")
   isPlatformAdmin Boolean              @default(false)
   isTenantAdmin  Boolean              @default(false)
   status         UserStatus           @default(INVITED)

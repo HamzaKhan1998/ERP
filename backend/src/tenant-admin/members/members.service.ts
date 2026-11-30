@@ -46,7 +46,7 @@ export class MembersService {
         email: dto.email,
         name: this.extractNameFromEmail(dto.email),
         designation: dto.designation,
-        department: dto.department?.trim() || null,
+        department: this.normalizeDepartment(dto.department),
         systemRole: dto.role,
         isTenantAdmin: dto.role === TENANT_ADMIN_ROLE,
         status: 'INVITED',
@@ -79,7 +79,7 @@ export class MembersService {
       data: {
         ...(dto.role ? { systemRole: dto.role, isTenantAdmin: dto.role === TENANT_ADMIN_ROLE } : {}),
         ...(dto.designation ? { designation: dto.designation } : {}),
-        ...(dto.department !== undefined ? { department: dto.department.trim() || null } : {}),
+        ...(dto.department !== undefined ? { department: this.normalizeDepartment(dto.department) } : {}),
       },
     });
 
@@ -135,6 +135,10 @@ export class MembersService {
       status: statusLabels[member.status] ?? 'inactive',
       dateAdded: member.createdAt.toISOString().split('T')[0],
     };
+  }
+
+  private normalizeDepartment(value: unknown): string | null {
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
   }
 
   private extractNameFromEmail(email: string): string {
