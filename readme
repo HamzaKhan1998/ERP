@@ -193,23 +193,34 @@ Tenant isolation is represented through tenant ownership on users and documents,
 
 ```text
 frontend/src/app/
-├── platform-admin/              Platform Admin tenant console
-├── tenant-admin/                Tenant Admin members and assignments
-├── admin/                       Compatibility redirect to /tenant-admin
-├── audit-logs/                  Tenant and platform audit history
+├── page.tsx                      Role-aware home page (landing page after sign-in)
+├── layout.tsx                    Root layout; renders the shared header on every page
+├── components/
+│   ├── app-header.tsx            Shared header: role-based links, user, Sign out
+│   └── search-select.tsx         Searchable picker used for people and documents
+├── lib/
+│   ├── session.ts                Stored token, current user, landing page, session-expiry redirect
+│   └── api.ts                    Authenticated API reads and shared picker data types
+├── platform-admin/               Platform Admin tenant console
+├── tenant-admin/                 Tenant Admin members and assignments
+├── admin/                        Compatibility redirect to /tenant-admin
+├── audit-logs/                   Tenant and platform audit history
 ├── documents/
+│   ├── page.tsx                  Document Master List
+│   ├── [id]/                     Document detail, publish, raise change request
 │   ├── procedures/new/           Level 2 procedure form
 │   ├── approvals/                CEO/MD approval workspace
 │   ├── change-requests/          Document change workflow
 │   └── periodic-reviews/         Periodic review workflow
 ├── forms/                        Level 4 templates and quality records
 ├── login/                        Tenant and Platform Admin login
-├── workspace/                    Notifications and training tasks
-└── page.tsx                     Main dashboard
+└── workspace/                    Notifications and training tasks
 
 backend/src/
 ├── audit-log/                    Audit history API
-├── auth/                         JWT login and authorization guards
+├── auth/                         JWT login, current user (/auth/me), and authorization guards
+├── common/                       Error filter that maps database errors to 400/404/409
+├── directory/                    People directory for pickers (/directory/people)
 ├── documents/                    Documents, approvals, changes, and reviews
 ├── files/                        PDF/image upload and download
 ├── forms/                        Level 4 templates and quality records
@@ -218,11 +229,17 @@ backend/src/
 ├── platform-admin/               Platform tenant-management API
 ├── tenant-admin/                 Tenant member management API
 ├── prisma/                       Prisma service and database access
+├── main.ts                       Startup: CORS, request validation, error filter
 ├── app.controller.ts             Backend health endpoint
-└── app.module.ts                Root NestJS module
+└── app.module.ts                 Root NestJS module
+
+backend/prisma/
+├── schema.prisma                 Prisma schema used by the backend
+├── migrations/                   Database migrations
+└── seed.ts                       Local development accounts
 
 prisma/
-└── schema.prisma                Shared root Prisma schema
+└── schema.prisma                 Shared root Prisma schema (kept in step with backend/prisma)
 ```
 
 The structure is organized around product domains. The CEO/MD approval experience is located under `frontend/src/app/documents/approvals/`, because approval is a document workflow rather than a separate organizational administration area.
@@ -730,6 +747,8 @@ The approver does not silently edit the document. Approval applies to the select
 
 The workspace now loads assigned documents from `GET /documents/approvals` and records decisions through `POST /documents/versions/:versionId/decision`. Approval comments and document-version decisions are persisted by the backend. Electronic signature, notifications, and a richer document preview remain future additions.
 
+Known limitation: the page header's "Signed in as" panel still shows a fixed identity (CEO / Managing Director and a hardcoded email address) rather than the signed-in user. The queue and the decisions themselves use the signed-in account; the shared app header shows the correct user.
+
 ### Change Request Workflow
 
 The first slice of Process 2 is available at:
@@ -1092,7 +1111,12 @@ The database must contain the referenced tenant and users before a procedure can
 - Added document detail UI at `/documents/:id` with version, workflow, compliance, revision, file, and approval context
 - Verified the authenticated tenant document list returns persisted tenant-owned documents
 - Deferred external email delivery until a service account or provider is configured
-- Fixed workflow, periodic-review, tenant, member, file, and form behavior that did not match this README (see **Completed in this cycle** at the top)
+- Fixed workflow, periodic-review, tenant, member, file, and form behavior that did not match this README
+- Added request validation and consistent HTTP error codes (400, 401, 403, 404, 409, 413)
+- Added a shared navigation header with role-based links, sign-out, and redirect to sign-in when a session ends
+- Replaced the placeholder dashboard with a role-aware home page
+- Replaced pasted document IDs and typed approver emails with searchable pickers
+- See **Completed in this cycle** at the top for details of all of the above
 
 ### Not Yet Completed
 
