@@ -54,11 +54,11 @@
 
 .nav {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .link {
@@ -71,12 +71,68 @@
   white-space: nowrap;
 }
 
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.caret {
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+.menu {
+  position: relative;
+}
+
+.menuList {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 210px;
+  padding: 6px;
+  border: 1px solid rgba(18, 32, 51, 0.12);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(18, 32, 51, 0.18);
+}
+
+.menuItem {
+  padding: 9px 12px;
+  border-radius: 6px;
+  color: #122033;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: #e7f1f0;
+  outline: none;
+}
+
+.menuItemActive {
+  color: #17716b;
+  background: #eef6f5;
+}
+
 .link:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
 }
 
 .link:focus-visible,
+.menuButton:focus-visible,
 .brand:focus-visible,
 .signOut:focus-visible,
 .signIn:focus-visible {
@@ -137,8 +193,8 @@
   background: rgba(255, 255, 255, 0.1);
 }
 
-/* Below the width where brand, all links, and account fit on one line, give the links their own row. */
-@media (max-width: 1360px) {
+/* Below the width where brand, links, and account fit on one line, give the links their own row. */
+@media (max-width: 1080px) {
   .inner {
     flex-wrap: wrap;
     gap: 8px 16px;

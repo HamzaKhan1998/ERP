@@ -1,5 +1,5 @@
 // Shared session helpers: the stored token, the signed-in user, and where each role lands.
-import { useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
 export const TOKEN_KEY = 'erp_access_token';
@@ -103,6 +103,34 @@ function subscribeToStorage(onChange: () => void) {
 /** The stored token (null during server rendering). Updates if another tab signs in or out. */
 export function useStoredToken(): string | null {
   return useSyncExternalStore(subscribeToStorage, getToken, () => null);
+}
+
+/**
+ * The signed-in user: shown straight away from the token's claims, then replaced by the
+ * server profile (name, designation, tenant, current admin rights). Null when signed out.
+ */
+export function useCurrentUser(): SessionUser | null {
+  const token = useStoredToken();
+  const claims = useMemo(() => tokenClaims(token), [token]);
+  const [profile, setProfile] = useState<{ token: string; user: SessionUser } | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    fetchCurrentUser()
+      .then((user) => { if (!cancelled && user) setProfile({ token, user }); })
+      .catch(() => { /* Backend unreachable: keep the token-based identity. */ });
+    return () => { cancelled = true; };
+  }, [token]);
+
+  return profile && profile.token === token ? profile.user : claims;
+}
+
+/** How a user is described under their name: their role or designation. */
+export function roleLabel(user: SessionUser): string {
+  if (user.scope === 'PLATFORM_ADMIN') return 'Platform Admin';
+  if (user.isTenantAdmin) return 'Tenant Admin';
+  return user.designation ?? user.email;
 }
 
 /** False during server rendering and hydration, true once running in the browser. */

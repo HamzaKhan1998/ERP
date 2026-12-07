@@ -1,6 +1,10 @@
+import { config } from 'dotenv';
 import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcrypt';
 import { PrismaClient } from '../generated/prisma/client.js';
+
+// Read backend/.env; variables already set in the shell win.
+config({ quiet: true });
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {

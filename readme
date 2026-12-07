@@ -6,6 +6,13 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ## Current Implementation Status
 
+### Latest changes: navigation, identity, and local setup
+
+- The header groups the document-control pages (Document register, Approvals, Change requests, Periodic reviews) under one **Documents** menu, so every link fits on one line instead of scrolling sideways.
+- The Approvals and Platform Admin pages show the signed-in user in their "Signed in as" panels instead of a fixed name and email address.
+- The backend and the seed script read `backend/.env` when they start, so `DATABASE_URL` (and `JWT_SECRET`, `PORT`, `SEED_PASSWORD`) no longer need to be set in the terminal first. A value set in the terminal still takes precedence.
+- The compiled `backend/dist` folder is no longer tracked in git; `npm run build` and `npm run start` create it locally.
+
 ### Completed in this cycle: aligning the code with this document
 
 A review of the code against this README found places where the behavior did not match what is described here. These were fixed:
@@ -230,6 +237,7 @@ backend/src/
 ├── tenant-admin/                 Tenant member management API
 ├── prisma/                       Prisma service and database access
 ├── main.ts                       Startup: CORS, request validation, error filter
+├── load-env.ts                   Loads backend/.env before anything else starts
 ├── app.controller.ts             Backend health endpoint
 └── app.module.ts                 Root NestJS module
 
@@ -747,7 +755,7 @@ The approver does not silently edit the document. Approval applies to the select
 
 The workspace now loads assigned documents from `GET /documents/approvals` and records decisions through `POST /documents/versions/:versionId/decision`. Approval comments and document-version decisions are persisted by the backend. Electronic signature, notifications, and a richer document preview remain future additions.
 
-Known limitation: the page header's "Signed in as" panel still shows a fixed identity (CEO / Managing Director and a hardcoded email address) rather than the signed-in user. The queue and the decisions themselves use the signed-in account; the shared app header shows the correct user.
+The "Signed in as" panel shows the signed-in user's name, role, and email address.
 
 ### Change Request Workflow
 
@@ -843,13 +851,13 @@ This separation reflects the security boundary in the product. Tenant users ente
 
 ### Navigation and Home Page
 
-After signing in, everyone lands on the home page (`/`). The shared header links to the pages each role can use:
+After signing in, everyone lands on the home page (`/`). The shared header links to the pages each role can use. The document-control pages are grouped under a **Documents** menu so the header fits on one line:
 
-| Role | Header links |
-|---|---|
-| Tenant user | Home, My work, Documents, Approvals, Change requests, Periodic reviews, Forms, Audit log |
-| Tenant Admin | The tenant user links plus **Members** |
-| Platform Admin | Home, Tenants, Documents, Change requests, Periodic reviews, Audit log |
+| Role | Header links | Documents menu |
+|---|---|---|
+| Tenant user | Home, My work, Documents ▾, Forms, Audit log | Document register, Approvals, Change requests, Periodic reviews |
+| Tenant Admin | The tenant user links plus **Members** | Same as tenant user |
+| Platform Admin | Home, Tenants, Documents ▾, Audit log | Document register, Change requests, Periodic reviews |
 
 The home page is built from the existing APIs and adapts to the role:
 
@@ -871,22 +879,11 @@ POST /auth/tenant/login
 POST /auth/platform/login
 ```
 
-Successful requests return a signed JWT with a distinct scope: `TENANT_USER` or `PLATFORM_ADMIN`. Local development accounts can be created with:
-
-Windows (PowerShell):
-
-```powershell
-cd 'C:/Users/User/ERP/backend'
-$env:DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp'
-$env:SEED_PASSWORD='ChangeMe123!'
-npm run db:seed
-```
-
-macOS / Linux:
+Successful requests return a signed JWT with a distinct scope: `TENANT_USER` or `PLATFORM_ADMIN`. Local development accounts can be created with the command below. The seed script reads `DATABASE_URL` and `SEED_PASSWORD` from `backend/.env`; a value set in the terminal takes precedence.
 
 ```bash
 cd backend
-DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp' SEED_PASSWORD='ChangeMe123!' npm run db:seed
+npm run db:seed
 ```
 
 The seed creates the tenant **Acme Manufacturing** (subdomain `acme`) and these local accounts, all using `SEED_PASSWORD` (default `ChangeMe123!`):
@@ -1777,7 +1774,17 @@ Backend environment variables:
 | `PORT` | No | Backend port (default `3000`) |
 | `SEED_PASSWORD` | No | Password for seeded accounts (default `ChangeMe123!`) |
 
-The Prisma CLI commands (`prisma generate`, `prisma migrate`) read `DATABASE_URL` from `backend/.env` if present (it is git-ignored). The running backend and the seed script do not load that file, so set the variables in the terminal that starts them.
+Put these in `backend/.env` (it is git-ignored). The backend, the seed script, and the Prisma CLI commands (`prisma generate`, `prisma migrate`) all read that file when they start. A variable set in the terminal takes precedence over the file. For example:
+
+```text
+DATABASE_URL=postgresql://postgres:<your-db-password>@localhost:5432/erp
+```
+
+The frontend reads `frontend/.env.local`, which must point at the backend (port 3000), not at the frontend itself (port 3001):
+
+```text
+NEXT_PUBLIC_API_URL=http://localhost:3000
+```
 
 First-time setup (macOS / Linux):
 
@@ -1799,7 +1806,6 @@ Windows (PowerShell):
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 $env:Path = 'C:\Program Files\nodejs;' + $env:Path
 cd 'C:/Users/User/ERP/backend'
-$env:DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp'
 npm run start
 ```
 
@@ -1807,8 +1813,10 @@ macOS / Linux:
 
 ```bash
 cd backend
-DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp' npm run start
+npm run start
 ```
+
+Check it at `http://localhost:3000`: it should say "ERP API is running and connected to PostgreSQL database: erp". If it says the PostgreSQL connection is unavailable, check `DATABASE_URL` in `backend/.env` and that PostgreSQL is running.
 
 **Terminal 2: Start the frontend**
 
