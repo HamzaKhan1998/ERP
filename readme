@@ -6,7 +6,14 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ## Current Implementation Status
 
-### Latest changes: login secret required in production
+### Latest changes: audits, findings, and CAPA
+
+- **Audit programme** (Quality ▸ Audits). A Tenant Admin or the Management Representative plans internal, external (certification), supplier, and customer audits with scope, criteria, dates, a lead auditor, other auditors, and a checklist (an ISO 9001 starter set can be added and edited). The audit moves Planned → In progress → Report issued → Closed, or can be cancelled before it has findings. The audit team records a result for each checklist question (conforms, nonconformity, observation, not applicable) with notes and raises findings against questions. The report can only be issued once every question has a result and every nonconformity has a finding; the audit can only be closed once all of its findings are closed. Reported and closed audits can be printed as the audit report.
+- **One register for findings from four sources** (Quality ▸ Findings & CAPA): audit findings (`AF-`), nonconformances (`NC-`), customer complaints (`CC-`), and supplier issues (`SI-`), numbered per company and year. Anyone can **Report a problem** (also on the home page), naming the customer or supplier where relevant, linking a controlled document, and attaching PDFs or photos. Each finding has a severity: major, minor, or observation.
+- **CAPA workflow.** A quality lead either opens a CAPA (`CAPA-`) with an owner, an independent verifier, and a due date, or closes the finding with a written justification when no action is needed. The owner records containment, the root-cause method and root cause, and actions (correction, corrective, preventive), each with an owner and due date; action owners mark their actions done. The CAPA can be submitted only when containment, root cause, at least one corrective action, and completion of every action are recorded. The verifier then confirms the actions were effective (closing the CAPA and its finding) or returns it with a reason for further action.
+- Everyone involved is notified in the app (audit team; CAPA owner; action owners; verifier), and the home page lists audits you are on, CAPAs and actions you own (overdue ones first), CAPAs to verify, and, for quality leads, new findings waiting for a decision. Every step is written to the audit log.
+
+### Earlier changes: login secret required in production
 
 - With `NODE_ENV=production`, the backend refuses to start unless `JWT_SECRET` is set to a random value of at least 32 characters. Previously a missing `JWT_SECRET` silently fell back to a development secret written in the code, which would let anyone who has read the code create a valid login token for any account. In local development nothing changes: without `JWT_SECRET` it still starts, using the development secret, and logs a warning.
 
@@ -115,6 +122,7 @@ New form templates are created at revision 1 in `DRAFT` and become `CURRENT` whe
 - `backend/prisma/migrations/20260825134500_add_file_evidence_governance_mvp/migration.sql`
 - `backend/prisma/migrations/20261201000000_add_user_department/migration.sql` (adds `User.department`)
 - `backend/prisma/migrations/20261207120000_add_review_stage_and_form_approval/migration.sql` (adds the `PENDING_REVIEW` document status, `ApprovalDecision.stage`, `Document.createdById`, and who submitted a form revision and when)
+- `backend/prisma/migrations/20261208100000_add_audits_findings_capa/migration.sql` (adds `Audit`, `AuditTeamMember`, `AuditChecklistItem`, `Finding`, `Capa`, `CapaAction`, `FileAsset.findingId`, and the `QUALITY_AUDIT` and `CAPA` notification types)
 
 The form-versioning migration is intentionally idempotent to safely recover from partial prior migration attempts. Apply pending migrations to a local database with:
 
@@ -233,6 +241,9 @@ frontend/src/app/
 │   ├── change-requests/          Document change workflow
 │   └── periodic-reviews/         Periodic review workflow
 ├── forms/                        Level 4 templates (create, edit, submit for approval) and quality records
+├── audits/                       Audit programme, plan/edit form (new/), and audit page ([id]/: checklist, findings, report)
+├── capa/                         Findings & CAPA register with Report a problem, and finding/CAPA page ([id]/)
+├── quality/                      Shared types, labels, requests, and styles for the audit and CAPA pages
 ├── login/                        Tenant and Platform Admin login
 └── workspace/                    Notifications and training tasks
 
@@ -246,6 +257,7 @@ backend/src/
 ├── forms/                        Level 4 templates and quality records
 ├── notifications/                In-app release notifications API
 ├── training/                     Training tasks API
+├── quality/                      Audits, findings, and CAPA API
 ├── platform-admin/               Platform tenant-management API
 ├── tenant-admin/                 Tenant member management API
 ├── prisma/                       Prisma service and database access
@@ -1023,6 +1035,35 @@ The Document Master List is available at `http://localhost:3001/documents`. It p
 
 The database must contain the referenced tenant and users before a procedure can be created. Authentication, authorization, and tenant context are enforced for these protected endpoints.
 
+### Audits, Findings, and CAPA API
+
+```text
+GET  /audits                               Audit programme
+POST /audits                               Plan an audit (quality lead)
+GET  /audits/:id
+PUT  /audits/:id                           Change a planned audit (quality lead)
+POST /audits/:id/start                     Lead auditor or quality lead
+PUT  /audits/:id/checklist/:itemId         Result and notes (audit team, while in progress)
+POST /audits/:id/report                    Issue the report with a conclusion
+POST /audits/:id/close                     After all findings are closed
+POST /audits/:id/cancel                    With a reason (quality lead; only without findings)
+
+GET  /findings                             Register of all findings with their CAPA
+POST /findings                             Raise a finding (source AUDIT needs auditId)
+GET  /findings/:id                         Finding, CAPA, actions, files, and what you may do
+POST /findings/:id/close                   Close without a CAPA, with justification (quality lead)
+POST /findings/:id/capa                    Open a CAPA: owner, verifier, due date (quality lead)
+PUT  /capas/:id                            Containment, root cause (owner); due date (quality lead)
+POST /capas/:id/actions                    Add an action with owner and due date
+POST /capas/:id/actions/:actionId/complete Action owner, CAPA owner, or quality lead
+POST /capas/:id/submit                     Send to the verifier
+POST /capas/:id/verify                     { effective, note } (verifier only)
+GET  /quality/my-work                      Your audits, actions, CAPAs, verifications, decisions
+POST /files/findings/:findingId            Attach evidence to an open finding
+```
+
+A *quality lead* is a Tenant Admin or a user whose designation is Management Representative; until role-based permissions exist, they plan audits, open and close CAPAs, and decide on findings. Wrong person returns 403, wrong state returns 409. These endpoints are for company users; Platform Admins receive 403.
+
 ---
 
 ## Current Status
@@ -1169,6 +1210,8 @@ The database must contain the referenced tenant and users before a procedure can
 - Added a shared navigation header with role-based links, sign-out, and redirect to sign-in when a session ends
 - Replaced the placeholder dashboard with a role-aware home page
 - Replaced pasted document IDs and typed approver emails with searchable pickers
+- Added audit management: audit programme, planning, checklists, findings, report, and closure
+- Added findings (audit, nonconformance, customer complaint, supplier issue) and CAPA with effectiveness verification
 - See **Completed in this cycle** at the top for details of all of the above
 
 ### Not Yet Completed
@@ -1181,8 +1224,9 @@ The database must contain the referenced tenant and users before a procedure can
 - Add role-specific document permissions beyond approval assignment checks
 - Implement MFA, session management, and token revocation
 - Implement role-based access control (RBAC)
-- Implement audit management
-- Implement findings and CAPA management
+- Email reminders and escalation for overdue CAPAs and actions (overdue items are highlighted in the app only)
+- Audit report as a downloadable PDF (the audit page prints as the report today), and evidence attachments on checklist items and CAPA actions
+- Link findings to Level 4 quality records, and CAPA trend reporting (by source, process, supplier, customer)
 - Complete document/evidence management with record attachments, retention, and cloud storage
 - Deploy to GCP
 - Migrate PostgreSQL from local development to Cloud SQL
@@ -1493,6 +1537,7 @@ Completed foundation:
 9. Release notifications and training tasks on publication
 10. Application-wide audit log
 11. Reviewed By sign-off, editing and resubmitting drafts, and Level 4 form revision approval
+12. Audit management, findings from four sources, and CAPA
 
 Next priorities:
 
@@ -1500,7 +1545,7 @@ Next priorities:
 2. Add richer document and record attachment browsing, and read acknowledgements
 3. Add MFA, session management, token revocation, and granular permissions
 4. Add cloud object storage, malware scanning, retention, and backups
-5. Implement audit management, findings, and CAPA
+5. Add management review, risk register, and calibration/equipment records
 6. Add automated integration/security tests and production deployment
 
 This roadmap keeps the first release focused on the document-control foundation while leaving room to grow into a broader ERP and QMS platform.

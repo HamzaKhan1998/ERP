@@ -84,7 +84,7 @@ export class FindingsService {
   async myWork(actor: AuthenticatedUser) {
     const user = await this.access.actingUser(actor);
     const capaRef = { select: { id: true, reference: true, findingId: true, finding: { select: { reference: true, title: true } } } };
-    const [actions, owned, toVerify, audits] = await Promise.all([
+    const [actions, owned, toVerify, audits, awaitingDecision] = await Promise.all([
       this.prisma.capaAction.findMany({
         where: { ownerId: user.id, completedAt: null, capa: { tenantId: user.tenantId, status: CapaStatus.OPEN } },
         include: { capa: capaRef },
@@ -109,8 +109,16 @@ export class FindingsService {
         select: { id: true, reference: true, title: true, status: true, plannedStart: true, leadAuditorId: true },
         orderBy: { plannedStart: 'asc' },
       }),
+      // Quality leads decide whether each new finding needs a CAPA.
+      user.isQualityLead
+        ? this.prisma.finding.findMany({
+          where: { tenantId: user.tenantId, status: FindingStatus.OPEN },
+          select: { id: true, reference: true, title: true, severity: true, raisedAt: true },
+          orderBy: { raisedAt: 'asc' },
+        })
+        : Promise.resolve([]),
     ]);
-    return { actions, owned, toVerify, audits };
+    return { actions, owned, toVerify, audits, awaitingDecision };
   }
 
   async create(dto: CreateFindingDto, actor: AuthenticatedUser) {

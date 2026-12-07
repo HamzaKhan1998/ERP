@@ -49,6 +49,13 @@ const NAV: NavEntry[] = [
       { href: '/documents/periodic-reviews', label: 'Periodic reviews', show: () => true },
     ],
   },
+  {
+    label: 'Quality',
+    items: [
+      { href: '/audits', label: 'Audits', show: isTenantUser },
+      { href: '/capa', label: 'Findings & CAPA', show: isTenantUser },
+    ],
+  },
   { href: '/forms', label: 'Forms', show: isTenantUser },
   { href: '/tenant-admin', label: 'Members', show: (user) => isTenantUser(user) && user.isTenantAdmin },
   { href: '/audit-logs', label: 'Audit log', show: () => true },
