@@ -21,3 +21,101 @@
   border-color: #17716b;
   color: #17716b;
 }
+
+button.primaryButton {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.primaryButton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.returnedNote {
+  width: min(1120px, 100%);
+  margin: 0 auto 16px;
+  padding: 14px 16px;
+  border-left: 3px solid #b5542f;
+  background: #fbefe9;
+  color: #4a2a1d;
+}
+
+.returnedNote strong {
+  font-size: 0.86rem;
+}
+
+.returnedNote p {
+  margin: 6px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* Prepared → Reviewed → Approved → Published tracker */
+.workflow {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workflowStep {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid #d3dfdf;
+  border-top-width: 3px;
+  background: #fff;
+}
+
+.workflowStep strong {
+  font-size: 0.86rem;
+}
+
+.workflowStep small {
+  color: #607177;
+  font-size: 0.76rem;
+}
+
+.workflowLabel {
+  color: #718186;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.done {
+  border-top-color: #17716b;
+}
+
+.done .workflowLabel::after {
+  content: ' ✓';
+  color: #17716b;
+}
+
+.current {
+  border-color: #c98a2d;
+  border-top-color: #c98a2d;
+  background: #fdf7ec;
+}
+
+.current small {
+  color: #8a5a12;
+  font-weight: 700;
+}
+
+.upcoming {
+  opacity: 0.7;
+}
+
+@media (max-width: 800px) {
+  .workflow {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

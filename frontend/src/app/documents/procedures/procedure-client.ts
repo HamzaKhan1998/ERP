@@ -1,10 +1,10 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
 
-export interface CreateProcedureRequest {
+/** The procedure content sent when creating or editing a procedure. */
+export interface ProcedureContent {
   title: string;
   controlNumber: string;
   versionLabel: string;
-  revisionNumber: number;
   effectiveDate?: string;
   reviewIntervalYears?: number;
   preparedByEmail: string;
@@ -24,14 +24,22 @@ export interface CreateProcedureRequest {
   revisionDescription?: string;
 }
 
-interface CreatedProcedure {
+interface SavedProcedure {
   id: string;
   versions: Array<{ id: string }>;
 }
 
-export async function createProcedure(data: CreateProcedureRequest): Promise<CreatedProcedure> {
+export async function createProcedure(data: ProcedureContent & { revisionNumber: number }): Promise<SavedProcedure> {
   return request('/documents/procedures', {
     method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+/** Saves changes to a draft or returned procedure (its latest version). */
+export async function updateProcedure(documentId: string, data: ProcedureContent): Promise<SavedProcedure> {
+  return request(`/documents/procedures/${documentId}`, {
+    method: 'PUT',
     body: JSON.stringify(data),
   });
 }

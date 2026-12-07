@@ -1,7 +1,13 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
-import { CreateFormTemplateDto, CreateQualityRecordDto } from './dto/forms.dto.js';
+import {
+  CreateFormTemplateDto,
+  CreateQualityRecordDto,
+  FormVersionDecisionDto,
+  SubmitFormVersionDto,
+  UpdateFormTemplateDto,
+} from './dto/forms.dto.js';
 import { FormsService } from './forms.service.js';
 
 @Controller('forms')
@@ -22,6 +28,26 @@ export class FormsController {
   @Post('templates')
   createTemplate(@Req() request: AuthenticatedRequest, @Body() dto: CreateFormTemplateDto) {
     return this.formsService.createTemplate(dto, request.user);
+  }
+
+  @Put('templates/:id')
+  updateTemplate(@Req() request: AuthenticatedRequest, @Param('id') templateId: string, @Body() dto: UpdateFormTemplateDto) {
+    return this.formsService.updateTemplate(templateId, dto, request.user);
+  }
+
+  @Post('templates/:id/submit')
+  submitForApproval(@Req() request: AuthenticatedRequest, @Param('id') templateId: string, @Body() dto: SubmitFormVersionDto) {
+    return this.formsService.submitForApproval(templateId, dto, request.user);
+  }
+
+  @Get('approvals')
+  listPendingApprovals(@Req() request: AuthenticatedRequest) {
+    return this.formsService.listPendingApprovals(request.user);
+  }
+
+  @Post('versions/:versionId/decision')
+  decideVersion(@Req() request: AuthenticatedRequest, @Param('versionId') versionId: string, @Body() dto: FormVersionDecisionDto) {
+    return this.formsService.decideVersion(versionId, dto, request.user);
   }
 
   @Get('records')

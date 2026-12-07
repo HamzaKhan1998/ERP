@@ -40,7 +40,8 @@ export class FormFieldDefinitionDto {
   options?: string[];
 }
 
-export class CreateFormTemplateDto {
+/** The editable definition of a form template, shared by create and edit. */
+export class FormTemplateContentDto {
   @IsString()
   @IsNotEmpty()
   title: string;
@@ -62,6 +63,30 @@ export class CreateFormTemplateDto {
   @ValidateNested({ each: true })
   @Type(() => FormFieldDefinitionDto)
   fields: FormFieldDefinitionDto[];
+}
+
+export class CreateFormTemplateDto extends FormTemplateContentDto {
+  /** The person who approves revision 1. If given, the revision is submitted for approval straight away. */
+  @IsOptional()
+  @IsUUID()
+  approverId?: string;
+}
+
+/** Edits to a template whose latest revision is a draft (never submitted, or returned). */
+export class UpdateFormTemplateDto extends FormTemplateContentDto {}
+
+export class SubmitFormVersionDto {
+  @IsUUID()
+  approverId: string;
+}
+
+export class FormVersionDecisionDto {
+  @IsIn(['APPROVED', 'RETURNED_FOR_CORRECTION'])
+  decision: 'APPROVED' | 'RETURNED_FOR_CORRECTION';
+
+  @IsOptional()
+  @IsString()
+  comment?: string;
 }
 
 export class CreateQualityRecordDto {

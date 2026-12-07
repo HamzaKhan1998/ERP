@@ -29,6 +29,7 @@ enum DocumentLevel {
 enum DocumentStatus {
   DRAFT
   DOCUMENT_CONTROL_REVIEW
+  PENDING_REVIEW
   PENDING_APPROVAL
   APPROVED
   PUBLISHED
@@ -53,6 +54,12 @@ enum WorkflowAssignmentType {
 enum ApprovalDecisionType {
   APPROVED
   RETURNED_FOR_CORRECTION
+}
+
+/// Which sign-off a decision belongs to: the Reviewed By step or the final Approved By step.
+enum ApprovalStage {
+  REVIEW
+  APPROVAL
 }
 
 enum ChangeRequestStatus {
@@ -160,6 +167,8 @@ model User {
   notifications        Notification[]
   assignedTrainingTasks TrainingTask[]
   formVersionApprovals FormVersionApproval[] @relation("FormVersionApproval")
+  formVersionSubmissions FormVersionApproval[] @relation("FormVersionSubmitter")
+  documentsCreated      Document[]            @relation("DocumentCreator")
   auditLogs             AuditLog[]
 }
 
@@ -170,9 +179,11 @@ model Document {
   controlNumber      String
   level              DocumentLevel
   status             DocumentStatus     @default(DRAFT)
+  createdById        String?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy          User?              @relation("DocumentCreator", fields: [createdById], references: [id], onDelete: SetNull)
   versions           DocumentVersion[]
   changeRequests     ChangeRequest[]
   relatedFrom        DocumentRelation[] @relation("DocumentRelationFrom")
@@ -240,6 +251,7 @@ model ApprovalDecision {
   id          String               @id @default(uuid())
   versionId   String
   userId      String
+  stage       ApprovalStage        @default(APPROVAL)
   decision    ApprovalDecisionType
   comment     String?
   decidedAt   DateTime             @default(now())
@@ -414,18 +426,24 @@ model FormField {
   @@index([versionId, sortOrder])
 }
 
+/// The approval of one form revision. reviewedById is the assigned approver;
+/// decision is null while the revision is waiting for them.
 model FormVersionApproval {
   id         String        @id @default(uuid())
   versionId  String
   reviewedById String?
+  submittedById String?
+  submittedAt DateTime?
   decision   String?
   comment    String?
   decidedAt  DateTime?
   version    FormVersion   @relation(fields: [versionId], references: [id], onDelete: Cascade)
   reviewedBy User?         @relation("FormVersionApproval", fields: [reviewedById], references: [id], onDelete: SetNull)
+  submittedBy User?        @relation("FormVersionSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
 
   @@unique([versionId])
   @@index([reviewedById])
+  @@index([submittedById])
 }
 
 model QualityRecord {

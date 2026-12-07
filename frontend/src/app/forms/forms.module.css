@@ -141,3 +141,18 @@
   .actions > * { flex: 1; text-align: center; }
   .builderGrid { grid-template-columns: 1fr; }
 }
+
+.returnedNote { width: min(1120px, 100%); max-width: 800px; margin: 0 auto 16px; padding: 14px 16px; border-left: 3px solid #b5542f; background: #fbefe9; color: #4a2a1d; }
+.returnedNote strong { font-size: 0.88rem; }
+.returnedNote p { margin: 6px 0 0; line-height: 1.55; white-space: pre-wrap; }
+button.primaryButton:disabled, button.secondaryButton:disabled { opacity: 0.6; cursor: progress; }
+.badge { width: fit-content; padding: 4px 8px; font-size: 0.68rem; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; }
+.badge_APPROVED { background: #d6ebe5; color: #17716b; }
+.badge_PENDING_APPROVAL { background: #dcebf5; color: #275f86; }
+.badge_RETURNED { background: #f7dede; color: #9e4848; }
+.badge_NOT_SUBMITTED { background: #f9e7c9; color: #956020; }
+.statusPanel { display: grid; gap: 12px; width: min(1120px, 100%); max-width: 800px; margin: 0 auto 18px; padding: 22px 28px; border: 1px solid #d3dfdf; background: #fafdfe; }
+.statusPanel h2 { margin: 0; font-family: Georgia, 'Times New Roman', serif; font-size: 1.5rem; font-weight: 500; }
+.statusPanel p { margin: 0; color: #52646a; line-height: 1.55; }
+.inlineActions { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.inlineActions > div { flex: 1 1 280px; }

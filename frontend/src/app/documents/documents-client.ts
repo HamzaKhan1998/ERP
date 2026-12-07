@@ -12,7 +12,7 @@ export interface DocumentListItem {
     versionLabel: string;
     revisionNumber: number;
     nextReviewDate: string | null;
-    assignments: Array<{ type: string; user: { name: string; designation: string | null } }>;
+    assignments: Array<{ type: string; user: { id: string; name: string; designation: string | null } }>;
     complianceRefs: Array<{ standard: string; clause: string }>;
     files: Array<{ id: string; originalName: string; mimeType: string }>;
   }>;
@@ -27,7 +27,54 @@ export async function listDocuments(): Promise<DocumentListItem[]> {
   return body;
 }
 
-export async function getDocument(id: string) {
+export interface DocumentPerson {
+  id: string;
+  name: string;
+  email: string;
+  designation: string | null;
+}
+
+export interface DocumentDetail {
+  id: string;
+  title: string;
+  controlNumber: string;
+  level: string;
+  status: string;
+  createdById: string | null;
+  tenant: { name: string; subdomain: string };
+  versions: Array<{
+    id: string;
+    versionLabel: string;
+    revisionNumber: number;
+    status: string;
+    effectiveDate: string | null;
+    nextReviewDate: string | null;
+    reviewIntervalYears: number;
+    purpose: string | null;
+    scope: string | null;
+    responsibilities: string | null;
+    procedureContent: string | null;
+    recordsDescription: string | null;
+    relatedDocuments: string | null;
+    complianceNote: string | null;
+    assignments: Array<{ type: string; completedAt: string | null; user: DocumentPerson }>;
+    approvals: Array<{ stage: 'REVIEW' | 'APPROVAL'; decision: string; comment: string | null; decidedAt: string; user: DocumentPerson }>;
+    complianceRefs: Array<{ standard: string; edition: string | null; clause: string }>;
+    revisionHistory: Array<{ pageNumber: string | null; revisionNumber: string; changeDescription: string; createdAt: string }>;
+    files: Array<{ id: string; originalName: string; mimeType: string }>;
+  }>;
+}
+
+/** Sends a draft or returned document to its Reviewed By person. */
+export async function submitDocument(id: string) {
+  const token = window.localStorage.getItem('erp_access_token');
+  const response = await fetch(`${API_BASE_URL}/documents/${id}/submit`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.message || 'Document could not be submitted');
+  return body;
+}
+
+export async function getDocument(id: string): Promise<DocumentDetail> {
   const token = window.localStorage.getItem('erp_access_token');
   const response = await fetch(`${API_BASE_URL}/documents/${id}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   const body = await response.json().catch(() => ({}));

@@ -9,13 +9,48 @@ export interface FormField {
   optionsJson: unknown;
 }
 
+export type FormApprovalStatus = 'APPROVED' | 'NOT_SUBMITTED' | 'PENDING_APPROVAL' | 'RETURNED';
+
+export interface FormVersionSummary {
+  id: string;
+  revisionNumber: number;
+  status: string;
+  effectiveDate: string | null;
+  fields: FormField[];
+  approvals: Array<{
+    decision: string | null;
+    comment: string | null;
+    decidedAt: string | null;
+    submittedAt: string | null;
+    reviewedBy: { id: string; name: string; email: string } | null;
+    submittedBy: { id: string; name: string } | null;
+  }>;
+}
+
 export interface FormTemplate {
   id: string;
   title: string;
   controlNumber: string;
   description: string | null;
+  documentId: string | null;
+  /** The current revision's fields, or the latest draft's until a revision is approved. */
   fields: FormField[];
+  approvalStatus: FormApprovalStatus;
+  /** The approved revision records are completed against; null until one is approved. */
+  currentVersion: FormVersionSummary | null;
+  latestVersion: FormVersionSummary | null;
 }
+
+export interface TemplateFieldInput { fieldKey: string; label: string; type: FormField['type']; required: boolean; options?: string[] }
+
+export interface TemplateInput { title: string; controlNumber: string; description?: string; documentId?: string; fields: TemplateFieldInput[] }
+
+export const APPROVAL_LABELS: Record<FormApprovalStatus, string> = {
+  APPROVED: 'Approved',
+  NOT_SUBMITTED: 'Draft, not submitted',
+  PENDING_APPROVAL: 'Awaiting approval',
+  RETURNED: 'Returned for correction',
+};
 
 export interface QualityRecord {
   id: string;
@@ -34,8 +69,18 @@ export async function getTemplate(id: string): Promise<FormTemplate> {
   return request(`/forms/templates/${id}`);
 }
 
-export async function createTemplate(data: { title: string; controlNumber: string; description?: string; documentId?: string; fields: Array<{ fieldKey: string; label: string; type: FormField['type']; required: boolean; options?: string[] }> }) {
+export async function createTemplate(data: TemplateInput & { approverId?: string }): Promise<FormTemplate> {
   return request('/forms/templates', { method: 'POST', body: JSON.stringify(data) });
+}
+
+/** Saves changes to a template whose latest revision is a draft (not submitted, or returned). */
+export async function updateTemplate(id: string, data: TemplateInput): Promise<FormTemplate> {
+  return request(`/forms/templates/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+}
+
+/** Sends the latest draft revision to an approver. */
+export async function submitTemplate(id: string, approverId: string): Promise<FormTemplate> {
+  return request(`/forms/templates/${id}/submit`, { method: 'POST', body: JSON.stringify({ approverId }) });
 }
 
 export async function listRecords(): Promise<QualityRecord[]> {

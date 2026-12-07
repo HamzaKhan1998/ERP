@@ -445,3 +445,117 @@
   .actions { justify-content: stretch; flex-direction: column; }
   .returnButton, .approveButton { width: 100%; }
 }
+
+.reviewing {
+  background: #dcebf5;
+  color: #275f86;
+}
+
+.reviewBadge {
+  background: #dcebf5;
+  color: #275f86;
+}
+
+.emptyQueue {
+  margin: 0;
+  padding: 22px;
+  color: #6b7d82;
+  font-size: 0.85rem;
+}
+
+.detailHeader a {
+  color: #17716b;
+  font-weight: 700;
+}
+
+.historyList {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #4f6268;
+  font-size: 0.85rem;
+}
+
+.historyList p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+
+.returnButton:disabled,
+.approveButton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Form revisions awaiting approval */
+.formSection {
+  width: min(1240px, 100%);
+  margin: 28px auto 0;
+  border: 1px solid #d3dfdf;
+  background: #fafdfe;
+}
+
+.formCard {
+  display: grid;
+  gap: 14px;
+  padding: 24px 22px;
+  border-top: 1px solid #d3dfdf;
+}
+
+.formCard h3 {
+  margin: 8px 0 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.4rem;
+  font-weight: 500;
+}
+
+.formDescription {
+  margin: 0;
+  color: #4f6268;
+  font-size: 0.86rem;
+}
+
+.fieldList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fieldList li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid #dbe5e5;
+  background: #fff;
+  font-size: 0.82rem;
+}
+
+.fieldList span {
+  color: #6b7d82;
+}
+
+.formCard textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid #c7d7d7;
+  padding: 10px;
+  font: inherit;
+  font-size: 0.86rem;
+}
+
+.inlineError {
+  margin: 0;
+  color: #9e4848;
+  font-size: 0.84rem;
+}
+
+/* Keep the procedure's own line breaks (numbered steps). */
+.contentSection p {
+  white-space: pre-wrap;
+}

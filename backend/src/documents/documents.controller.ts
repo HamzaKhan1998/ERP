@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Post,
+  Put,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -16,6 +17,7 @@ import {
   IncorporateChangeRequestDto,
   PeriodicReviewDto,
   ReviewChangeRequestDto,
+  UpdateProcedureDto,
 } from './dto/document.dto.js';
 import { DocumentsService } from './documents.service.js';
 
@@ -85,6 +87,15 @@ export class DocumentsController {
   @Get(':id')
   getDocument(@Req() request: AuthenticatedRequest, @Param('id') documentId: string) {
     return this.documentsService.getDocument(documentId, request.user);
+  }
+
+  @Put('procedures/:id')
+  updateProcedure(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') documentId: string,
+    @Body() dto: UpdateProcedureDto,
+  ) {
+    return this.documentsService.updateProcedure(documentId, dto, request.user);
   }
 
   @Post(':id/submit')
