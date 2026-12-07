@@ -19,6 +19,8 @@ export class AuthService {
         tenant: { subdomain: dto.subdomain },
       },
       include: { tenant: true },
+      // Password hashes are omitted from queries by default (see PrismaService).
+      omit: { passwordHash: false },
     });
 
     if (!user || !user.passwordHash || user.status !== 'ACTIVE' || !user.tenant || user.tenant.status === 'SUSPENDED') {
@@ -36,6 +38,7 @@ export class AuthService {
   async loginPlatform(dto: PlatformLoginDto) {
     const user = await this.prisma.user.findFirst({
       where: { email: dto.email, isPlatformAdmin: true },
+      omit: { passwordHash: false },
     });
 
     if (!user || !user.passwordHash || user.status !== 'ACTIVE') {

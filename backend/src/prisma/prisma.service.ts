@@ -2,11 +2,21 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client.js';
 
+/**
+ * Columns Prisma never returns unless a query asks for them with
+ * `omit: { column: false }`. Password hashes must not reach API responses,
+ * which often include related users (assignments, approvals, requesters).
+ */
+const globalOmit = { user: { passwordHash: true } } as const;
+
+type ClientOptions = { adapter: PrismaPg; omit: typeof globalOmit };
+
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+export class PrismaService extends PrismaClient<ClientOptions> implements OnModuleInit, OnModuleDestroy {
   constructor() {
     super({
       adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+      omit: globalOmit,
     });
   }
 
@@ -29,7 +39,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         database: result[0]?.current_database ?? 'unknown',
         connected: true,
       };
-    } catch (error) {
+    } catch {
       return {
         status: 'error',
         database: 'unknown',
