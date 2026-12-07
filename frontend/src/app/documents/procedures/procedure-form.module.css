@@ -321,3 +321,40 @@
   .complianceRow,
   .revisionRow { grid-template-columns: 1fr; }
 }
+
+.fieldHint {
+  color: #6b7b81;
+  font-size: 0.76rem;
+}
+
+.returnedNote,
+.notice {
+  max-width: 1120px;
+  margin: 0 auto 18px;
+  padding: 14px 18px;
+  border-left: 3px solid #b5542f;
+  background: #fbefe9;
+  color: #4a2a1d;
+}
+
+.notice {
+  border-left-color: #16706b;
+  background: #eaf3f2;
+  color: #1d3a3c;
+}
+
+.returnedNote strong {
+  display: block;
+  font-size: 0.88rem;
+}
+
+.returnedNote p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
+
+a.secondaryButton,
+a.primaryButton {
+  display: inline-block;
+  text-decoration: none;
+}

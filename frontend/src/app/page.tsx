@@ -9,12 +9,16 @@ import { SessionUser, fetchCurrentUser, tokenClaims, useIsClient, useStoredToken
 // ---- Data shapes (only the fields this page reads) ----
 
 interface DocumentRef { id: string; title: string; controlNumber: string }
-interface Approval { id: string; version: { id: string; versionLabel: string; document: DocumentRef } }
+interface Approval { id: string; type: 'REVIEWED_BY' | 'APPROVED_BY'; version: { id: string; versionLabel: string; document: DocumentRef } }
+interface FormApproval { id: string; version: { revisionNumber: number; template: { controlNumber: string; title: string } }; submittedBy: { name: string } | null }
 interface DueReview { id: string; versionLabel: string; nextReviewDate: string; document: DocumentRef }
 interface ChangeRequest { id: string; status: string; createdAt: string; document: DocumentRef; requestedBy: { name: string; email: string } }
 interface Notification { id: string; subject: string; status: string; queuedAt: string }
 interface TrainingTask { id: string; title: string; status: string; dueDate: string | null; document: { title: string; controlNumber: string } }
-interface DocumentSummary { id: string; title: string; controlNumber: string; status: string }
+interface DocumentSummary {
+  id: string; title: string; controlNumber: string; status: string; createdById?: string | null;
+  versions?: Array<{ assignments: Array<{ type: string; user: { id: string } }> }>;
+}
 interface AuditEntry { id: string; action: string; entityType: string; createdAt: string }
 interface Tenant { id: string; name: string; subdomain: string; status: string; users: Array<{ email: string }>; _count?: { users: number } }
 
@@ -104,6 +108,7 @@ function SignedOutHome() {
 
 interface TenantData {
   approvals: Section<Approval[]>;
+  formApprovals: Section<FormApproval[]>;
   reviews: Section<DueReview[]>;
   changes: Section<ChangeRequest[]>;
   notifications: Section<Notification[]>;
@@ -155,10 +160,11 @@ function Dashboard({ token }: { token: string }) {
         apiGet<TrainingTask[]>('/training/tasks'),
         apiGet<DocumentSummary[]>('/documents'),
         apiGet<AuditEntry[]>('/audit-logs'),
-      ]).then(([approvals, reviews, changes, notifications, training, documents, activity]) => {
+        apiGet<FormApproval[]>('/forms/approvals'),
+      ]).then(([approvals, reviews, changes, notifications, training, documents, activity, formApprovals]) => {
         if (cancelled) return;
         setTenantData({
-          approvals: settle(approvals), reviews: settle(reviews), changes: settle(changes),
+          approvals: settle(approvals), formApprovals: settle(formApprovals), reviews: settle(reviews), changes: settle(changes),
           notifications: settle(notifications), training: settle(training), documents: settle(documents), activity: settle(activity),
         });
       });
@@ -277,7 +283,7 @@ function RegisterPanel({ section }: { section: Section<DocumentSummary[]> }) {
   const documents = dataOf(section);
   const counts = [
     ['Published', documents.filter((d) => d.status === 'PUBLISHED').length],
-    ['Pending approval', documents.filter((d) => d.status === 'PENDING_APPROVAL').length],
+    ['In review or approval', documents.filter((d) => d.status === 'PENDING_REVIEW' || d.status === 'PENDING_APPROVAL').length],
     ['Approved, not published', documents.filter((d) => d.status === 'APPROVED').length],
     ['Draft or returned', documents.filter((d) => d.status === 'DRAFT' || d.status === 'RETURNED_FOR_CORRECTION').length],
   ] as const;
@@ -301,15 +307,22 @@ function RegisterPanel({ section }: { section: Section<DocumentSummary[]> }) {
 
 // ---- Tenant user home ----
 
+/** Whether the user prepares (or created) a document, so it comes back to them when returned. */
+function preparesDocument(user: SessionUser, document: DocumentSummary) {
+  const preparedBy = document.versions?.[0]?.assignments.find((assignment) => assignment.type === 'PREPARED_BY')?.user.id;
+  return Boolean(user.id) && (user.id === preparedBy || user.id === document.createdById);
+}
+
 function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null }) {
   const sections: TenantData = data ?? {
-    approvals: LOADING, reviews: LOADING, changes: LOADING, notifications: LOADING, training: LOADING, documents: LOADING, activity: LOADING,
+    approvals: LOADING, formApprovals: LOADING, reviews: LOADING, changes: LOADING, notifications: LOADING, training: LOADING, documents: LOADING, activity: LOADING,
   };
   const canReviewPeriodically = user.isTenantAdmin || isReviewerDesignation(user.designation);
   const reviewsChangeRequests = isReviewerDesignation(user.designation);
   const roleLabel = user.isTenantAdmin ? 'Tenant Admin' : user.designation ?? 'Team member';
 
   const approvals = dataOf(sections.approvals);
+  const formApprovals = dataOf(sections.formApprovals);
   const training = dataOf(sections.training);
   const reviews = dataOf(sections.reviews);
   const changes = dataOf(sections.changes);
@@ -318,9 +331,23 @@ function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null
   const attention: AttentionItem[] = [
     ...approvals.map((item) => ({
       key: `approval-${item.id}`,
-      label: `Approve ${item.version.document.controlNumber} · ${item.version.document.title}`,
-      detail: `${item.version.versionLabel} is waiting for your decision`,
+      label: `${item.type === 'REVIEWED_BY' ? 'Review' : 'Approve'} ${item.version.document.controlNumber} · ${item.version.document.title}`,
+      detail: `${item.version.versionLabel} is waiting for your ${item.type === 'REVIEWED_BY' ? 'review' : 'final approval'}`,
       href: '/documents/approvals',
+      urgent: true,
+    })),
+    ...formApprovals.map((item) => ({
+      key: `form-approval-${item.id}`,
+      label: `Approve form ${item.version.template.controlNumber} · ${item.version.template.title}`,
+      detail: `Revision ${item.version.revisionNumber} submitted by ${item.submittedBy?.name ?? 'a colleague'}`,
+      href: '/documents/approvals',
+      urgent: true,
+    })),
+    ...documents.filter((document) => document.status === 'RETURNED_FOR_CORRECTION' && preparesDocument(user, document)).map((document) => ({
+      key: `returned-${document.id}`,
+      label: `Correct ${document.controlNumber} · ${document.title}`,
+      detail: 'Returned for correction; edit it and submit it again',
+      href: `/documents/${document.id}`,
       urgent: true,
     })),
     ...training.filter(isOverdue).map((task) => ({
@@ -355,7 +382,7 @@ function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null
       href: '/workspace',
     })),
   ];
-  const attentionSources = [sections.approvals, sections.training, sections.reviews, sections.changes, sections.documents];
+  const attentionSources = [sections.approvals, sections.formApprovals, sections.training, sections.reviews, sections.changes, sections.documents];
   const attentionLoading = [sections.approvals, sections.training].some((section) => section.state === 'loading');
   const attentionFailed = attentionSources.some((section) => section.state === 'error');
 
@@ -372,9 +399,13 @@ function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null
         <Greeting user={user} subtitle={`${user.tenant?.name ?? 'Your company'} · ${roleLabel}`} actions={actions} />
 
         <section className={styles.stats} aria-label="Your work">
-          <StatCard label="Awaiting your approval" section={sections.approvals} href="/documents/approvals"
-            count={(items) => items.length}
-            detail={(_, value) => value ? `${value === 1 ? 'Document needs' : 'Documents need'} your decision` : 'Nothing waiting for you'}
+          <StatCard label="Awaiting your review or approval" section={sections.approvals} href="/documents/approvals"
+            count={(items) => items.length + formApprovals.length}
+            detail={(items, value) => {
+              if (!value) return 'Nothing waiting for you';
+              const reviews = items.filter((item) => item.type === 'REVIEWED_BY').length;
+              return [reviews && `${reviews} to review`, items.length - reviews && `${items.length - reviews} to approve`, formApprovals.length && `${formApprovals.length} ${formApprovals.length === 1 ? 'form' : 'forms'}`].filter(Boolean).join(' · ');
+            }}
             tone={(value) => (value > 0 ? 'attention' : 'calm')} />
           <StatCard label="Training to complete" section={sections.training} href="/workspace"
             count={(tasks) => tasks.filter((task) => task.status !== 'COMPLETED').length}

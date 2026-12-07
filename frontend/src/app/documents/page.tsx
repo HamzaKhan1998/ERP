@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import styles from './documents.module.css';
 import { DocumentListItem, listDocuments } from './documents-client';
 
-const statuses = ['ALL', 'DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PUBLISHED', 'RETURNED_FOR_CORRECTION', 'RETIRED'] as const;
+const statuses = ['ALL', 'DRAFT', 'PENDING_REVIEW', 'PENDING_APPROVAL', 'APPROVED', 'PUBLISHED', 'RETURNED_FOR_CORRECTION', 'RETIRED'] as const;
 
 function statusLabel(value: string) { return value.replaceAll('_', ' '); }
 function currentVersion(document: DocumentListItem) { return document.versions[0]; }
