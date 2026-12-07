@@ -99,6 +99,8 @@ enum NotificationType {
   TRAINING_ASSIGNED
   CHANGE_REQUEST
   PERIODIC_REVIEW
+  QUALITY_AUDIT
+  CAPA
 }
 
 enum NotificationStatus {
@@ -140,6 +142,9 @@ model Tenant {
   notifications Notification[]
   trainingTasks TrainingTask[]
   auditLogs     AuditLog[]
+  audits        Audit[]
+  findings      Finding[]
+  capas         Capa[]
 }
 
 model User {
@@ -170,6 +175,14 @@ model User {
   formVersionSubmissions FormVersionApproval[] @relation("FormVersionSubmitter")
   documentsCreated      Document[]            @relation("DocumentCreator")
   auditLogs             AuditLog[]
+  auditsLed             Audit[]               @relation("AuditLeadAuditor")
+  auditsCreated         Audit[]               @relation("AuditCreator")
+  auditTeams            AuditTeamMember[]
+  findingsRaised        Finding[]             @relation("FindingRaisedBy")
+  capasOwned            Capa[]                @relation("CapaOwner")
+  capasVerifying        Capa[]                @relation("CapaVerifier")
+  capasOpened           Capa[]                @relation("CapaOpenedBy")
+  capaActions           CapaAction[]          @relation("CapaActionOwner")
 }
 
 model Document {
@@ -184,6 +197,7 @@ model Document {
   updatedAt          DateTime           @updatedAt
   tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdBy          User?              @relation("DocumentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  findings           Finding[]
   versions           DocumentVersion[]
   changeRequests     ChangeRequest[]
   relatedFrom        DocumentRelation[] @relation("DocumentRelationFrom")
@@ -349,6 +363,7 @@ model FileAsset {
   documentId   String?
   versionId    String?
   qualityRecordId String?
+  findingId    String?
   uploadedById String
   originalName String
   storageKey   String           @unique
@@ -366,6 +381,7 @@ model FileAsset {
   version      DocumentVersion? @relation(fields: [versionId], references: [id], onDelete: Cascade)
   uploadedBy   User             @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
   qualityRecord QualityRecord?  @relation(fields: [qualityRecordId], references: [id], onDelete: Cascade)
+  finding      Finding?         @relation(fields: [findingId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, createdAt])
   @@index([tenantId, uploadStatus, createdAt])
@@ -373,6 +389,7 @@ model FileAsset {
   @@index([documentId])
   @@index([versionId])
   @@index([qualityRecordId])
+  @@index([findingId])
 }
 
 model FormTemplate {
@@ -528,4 +545,205 @@ model AuditLog {
   @@index([tenantId, createdAt])
   @@index([actorId, createdAt])
   @@index([entityType, entityId])
+}
+
+// ---- Audits, findings, and CAPA ----
+
+enum AuditType {
+  INTERNAL
+  EXTERNAL
+  SUPPLIER
+  CUSTOMER
+}
+
+/// PLANNED -> IN_PROGRESS -> REPORTED -> CLOSED; PLANNED or IN_PROGRESS may be CANCELLED.
+enum AuditStatus {
+  PLANNED
+  IN_PROGRESS
+  REPORTED
+  CLOSED
+  CANCELLED
+}
+
+enum ChecklistResult {
+  CONFORMS
+  NONCONFORMITY
+  OBSERVATION
+  NOT_APPLICABLE
+}
+
+/// Where a finding came from. AUDIT findings are raised during an audit; the others are reported directly.
+enum FindingSource {
+  AUDIT
+  NONCONFORMANCE
+  CUSTOMER_COMPLAINT
+  SUPPLIER_ISSUE
+}
+
+enum FindingSeverity {
+  MAJOR
+  MINOR
+  OBSERVATION
+}
+
+enum FindingStatus {
+  OPEN
+  CAPA_IN_PROGRESS
+  CLOSED
+}
+
+/// OPEN (planning and actions) -> PENDING_VERIFICATION -> CLOSED; a not-effective verification returns it to OPEN.
+enum CapaStatus {
+  OPEN
+  PENDING_VERIFICATION
+  CLOSED
+}
+
+enum CapaActionType {
+  CORRECTION
+  CORRECTIVE
+  PREVENTIVE
+}
+
+/// An internal, external, supplier, or customer audit. reference is AUD-<year>-<nnn>, unique per tenant.
+model Audit {
+  id             String       @id @default(uuid())
+  tenantId       String
+  reference      String
+  title          String
+  type           AuditType
+  status         AuditStatus  @default(PLANNED)
+  scope          String
+  criteria       String?
+  auditee        String
+  plannedStart   DateTime
+  plannedEnd     DateTime?
+  leadAuditorId  String
+  createdById    String?
+  startedAt      DateTime?
+  reportIssuedAt DateTime?
+  conclusion     String?
+  closedAt       DateTime?
+  cancelledAt    DateTime?
+  cancelReason   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  leadAuditor    User         @relation("AuditLeadAuditor", fields: [leadAuditorId], references: [id], onDelete: Restrict)
+  createdBy      User?        @relation("AuditCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  team           AuditTeamMember[]
+  checklist      AuditChecklistItem[]
+  findings       Finding[]
+
+  @@unique([tenantId, reference])
+  @@index([tenantId, status, plannedStart])
+  @@index([leadAuditorId])
+}
+
+model AuditTeamMember {
+  auditId String
+  userId  String
+  audit   Audit  @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([auditId, userId])
+  @@index([userId])
+}
+
+model AuditChecklistItem {
+  id          String           @id @default(uuid())
+  auditId     String
+  sortOrder   Int
+  clause      String?
+  requirement String
+  result      ChecklistResult?
+  notes       String?
+  audit       Audit            @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  findings    Finding[]
+
+  @@index([auditId, sortOrder])
+}
+
+/// A problem to be resolved: an audit finding, a nonconformance, a customer complaint, or a supplier issue.
+/// reference is AF-, NC-, CC-, or SI-<year>-<nnn>, unique per tenant.
+model Finding {
+  id              String          @id @default(uuid())
+  tenantId        String
+  reference       String
+  source          FindingSource
+  severity        FindingSeverity
+  status          FindingStatus   @default(OPEN)
+  title           String
+  description     String
+  evidence        String?
+  externalParty   String?
+  productOrProcess String?
+  auditId         String?
+  checklistItemId String?
+  documentId      String?
+  raisedById      String
+  raisedAt        DateTime        @default(now())
+  closedAt        DateTime?
+  closureNote     String?
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  audit           Audit?          @relation(fields: [auditId], references: [id], onDelete: SetNull)
+  checklistItem   AuditChecklistItem? @relation(fields: [checklistItemId], references: [id], onDelete: SetNull)
+  document        Document?       @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  raisedBy        User            @relation("FindingRaisedBy", fields: [raisedById], references: [id], onDelete: Restrict)
+  capa            Capa?
+  files           FileAsset[]
+
+  @@unique([tenantId, reference])
+  @@index([tenantId, status, raisedAt])
+  @@index([auditId])
+}
+
+/// The corrective and preventive action for one finding. reference is CAPA-<year>-<nnn>, unique per tenant.
+model Capa {
+  id                String       @id @default(uuid())
+  tenantId          String
+  reference         String
+  findingId         String       @unique
+  status            CapaStatus   @default(OPEN)
+  ownerId           String
+  verifierId        String
+  openedById        String
+  dueDate           DateTime
+  containment       String?
+  rootCauseMethod   String?
+  rootCause         String?
+  submittedAt       DateTime?
+  verifiedAt        DateTime?
+  effectivenessNote String?
+  closedAt          DateTime?
+  openedAt          DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  tenant            Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  finding           Finding      @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  owner             User         @relation("CapaOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  verifier          User         @relation("CapaVerifier", fields: [verifierId], references: [id], onDelete: Restrict)
+  openedBy          User         @relation("CapaOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  actions           CapaAction[]
+
+  @@unique([tenantId, reference])
+  @@index([tenantId, status, dueDate])
+  @@index([ownerId])
+  @@index([verifierId])
+}
+
+model CapaAction {
+  id             String         @id @default(uuid())
+  capaId         String
+  type           CapaActionType
+  description    String
+  ownerId        String
+  dueDate        DateTime
+  completedAt    DateTime?
+  completionNote String?
+  createdAt      DateTime       @default(now())
+  capa           Capa           @relation(fields: [capaId], references: [id], onDelete: Cascade)
+  owner          User           @relation("CapaActionOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+
+  @@index([capaId])
+  @@index([ownerId, completedAt])
 }

@@ -11,10 +11,11 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { TrainingModule } from './training/training.module.js';
 import { PlatformAdminModule } from './platform-admin/platform-admin.module.js';
 import { AuditLogModule } from './audit-log/audit-log.module.js';
+import { QualityModule } from './quality/quality.module.js';
 import { DirectoryModule } from './directory/directory.module.js';
 
 @Module({
-  imports: [PrismaModule, TenantAdminModule, DocumentsModule, AuthModule, FilesModule, FormsModule, NotificationsModule, TrainingModule, PlatformAdminModule, AuditLogModule, DirectoryModule],
+  imports: [PrismaModule, TenantAdminModule, DocumentsModule, AuthModule, FilesModule, FormsModule, NotificationsModule, TrainingModule, PlatformAdminModule, AuditLogModule, DirectoryModule, QualityModule],
   controllers: [AppController],
   providers: [AppService],
 })

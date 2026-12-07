@@ -195,6 +195,48 @@ export class FilesService {
     return created;
   }
 
+  /** Evidence for a finding (photo of a defect, complaint letter, supplier certificate). Anyone in the company, while it is open. */
+  async uploadForFinding(findingId: string, file: Express.Multer.File, actor: AuthenticatedUser): Promise<FileAssetModel> {
+    this.validateIncomingFile(file);
+
+    const finding = await this.prisma.finding.findFirst({ where: { id: findingId, tenantId: actor.tenantId ?? '' } });
+    if (!finding) throw new NotFoundException('Finding not found');
+    if (finding.status === 'CLOSED') throw new ConflictException('This finding is closed; evidence can no longer be added');
+
+    const extension = extensionForMimeType(file.mimetype);
+    const storageKey = `${finding.tenantId}/findings/${findingId}/${randomUUID()}.${extension}`;
+    await mkdir(join(this.storageRoot, finding.tenantId, 'findings', findingId), { recursive: true });
+    await writeFile(join(this.storageRoot, storageKey), file.buffer);
+    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+
+    const created = await this.prisma.fileAsset.create({
+      data: {
+        tenantId: finding.tenantId,
+        findingId,
+        documentId: finding.documentId ?? undefined,
+        uploadedById: actor.sub,
+        originalName: normalizeFilename(file.originalname),
+        storageKey,
+        mimeType: file.mimetype,
+        sizeBytes: file.size,
+        checksum: sha256,
+        sha256,
+        uploadStatus: FileAssetUploadStatus.ACTIVE,
+        retentionClass: 'FINDING_EVIDENCE',
+      },
+    });
+
+    await this.auditLog.record({
+      actor, action: 'EVIDENCE_UPLOADED', entityType: 'FileAsset', entityId: created.id,
+      details: { findingId, mimeType: created.mimeType, sizeBytes: created.sizeBytes },
+    });
+    await this.auditLog.record({
+      actor, action: 'EVIDENCE_VALIDATION_PASSED', entityType: 'FileAsset', entityId: created.id,
+      details: { mode: 'signature_and_mime_validation', malwareScan: 'NOT_PERFORMED' },
+    });
+    return created;
+  }
+
   async getForDownload(fileId: string, actor: AuthenticatedUser) {
     const file = await this.prisma.fileAsset.findUnique({ where: { id: fileId } });
     if (!file) throw new NotFoundException('File not found');

@@ -35,6 +35,16 @@ export class FilesController {
     return this.filesService.uploadForRecord(recordId, file, request.user);
   }
 
+  @Post('findings/:findingId')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
+  uploadForFinding(
+    @Req() request: AuthenticatedRequest,
+    @Param('findingId') findingId: string,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.filesService.uploadForFinding(findingId, file, request.user);
+  }
+
   @Get(':fileId/download')
   async download(
     @Req() request: AuthenticatedRequest,
