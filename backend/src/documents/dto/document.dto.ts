@@ -17,11 +17,8 @@ export type DocumentLevelValue = 'LEVEL_1' | 'LEVEL_2' | 'LEVEL_3' | 'LEVEL_4';
 /** Optional text fields from HTML forms arrive as '' when left blank. */
 const isProvided = (value: unknown) => value !== undefined && value !== null && value !== '';
 
-export class CreateProcedureDto {
-  @IsOptional()
-  @IsString()
-  tenantSlug?: string;
-
+/** The editable content of a procedure version, shared by create and edit. */
+export class ProcedureContentDto {
   @IsString()
   @IsNotEmpty()
   title: string;
@@ -34,11 +31,7 @@ export class CreateProcedureDto {
   @IsNotEmpty()
   versionLabel: string;
 
-  @IsInt()
-  @Min(1)
-  revisionNumber: number;
-
-  @ValidateIf((dto: CreateProcedureDto) => isProvided(dto.effectiveDate))
+  @ValidateIf((dto: ProcedureContentDto) => isProvided(dto.effectiveDate))
   @IsDateString()
   effectiveDate?: string;
 
@@ -70,6 +63,19 @@ export class CreateProcedureDto {
   @IsOptional() @IsString() revisionPageNumber?: string;
   @IsOptional() @IsString() revisionDescription?: string;
 }
+
+export class CreateProcedureDto extends ProcedureContentDto {
+  @IsOptional()
+  @IsString()
+  tenantSlug?: string;
+
+  @IsInt()
+  @Min(1)
+  revisionNumber: number;
+}
+
+/** Edits to a draft or returned procedure. Applies to its latest (unapproved) version. */
+export class UpdateProcedureDto extends ProcedureContentDto {}
 
 export class DocumentDecisionDto {
   @IsIn(['APPROVED', 'RETURNED_FOR_CORRECTION'])
