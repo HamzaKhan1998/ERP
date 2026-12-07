@@ -1,11 +1,12 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { CompanyUserGuard } from './quality-access.service.js';
 import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
 import { AuditsService } from './audits.service.js';
 import { AuditPlanDto, CancelAuditDto, IssueAuditReportDto, UpdateChecklistItemDto } from './dto/audit.dto.js';
 
 @Controller('audits')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CompanyUserGuard)
 export class AuditsController {
   constructor(private readonly audits: AuditsService) {}
 

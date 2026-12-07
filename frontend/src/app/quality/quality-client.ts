@@ -62,7 +62,7 @@ export interface FindingDetail extends Omit<FindingListItem, 'capa' | 'audit'> {
   files: Array<{ id: string; originalName: string; mimeType: string; sizeBytes: number; createdAt: string }>;
   capa: Capa | null;
   permissions: {
-    openCapa: boolean; closeWithoutCapa: boolean; editCapa: boolean; changeDueDate: boolean;
+    openCapa: boolean; closeWithoutCapa: boolean; editCapa: boolean; changeDueDate: boolean; reassign: boolean;
     completeActionIds: string[]; verify: boolean;
   };
 }
@@ -102,6 +102,10 @@ export function isOverdue(value: string | null | undefined) {
   today.setHours(0, 0, 0, 0);
   return new Date(value) < today;
 }
+
+/** Same limits as the API: short single-line fields and long free text. */
+export const SHORT_TEXT = 200;
+export const LONG_TEXT = 10_000;
 
 export function todayPlus(days: number) {
   const date = new Date(Date.now() + days * 86_400_000);

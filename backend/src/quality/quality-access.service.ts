@@ -1,7 +1,7 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedRequest, AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
 
 /** Fields of a person included in audit, finding, and CAPA responses. */
 export const personSelect = { id: true, name: true, email: true, designation: true } as const;
@@ -9,7 +9,7 @@ export const personSelect = { id: true, name: true, email: true, designation: tr
 /** The designation that, like Tenant Admin, may plan audits and open CAPAs (until role-based permissions exist). */
 export const QUALITY_LEAD_DESIGNATION = 'Management Representative';
 
-type Transaction = Prisma.TransactionClient;
+export type Transaction = Prisma.TransactionClient;
 
 export interface ActingUser {
   id: string;
@@ -25,9 +25,7 @@ export class QualityAccessService {
 
   /** The signed-in tenant user, with whether they are a quality lead (Tenant Admin or Management Representative). */
   async actingUser(actor: AuthenticatedUser): Promise<ActingUser> {
-    if (actor.scope !== 'TENANT_USER' || !actor.tenantId) {
-      throw new ForbiddenException('Audits, findings, and CAPA belong to a company; sign in as one of its users');
-    }
+    if (actor.scope !== 'TENANT_USER' || !actor.tenantId) throw new ForbiddenException(COMPANY_ONLY);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.sub } });
     return {
       id: user.id,
@@ -44,8 +42,8 @@ export class QualityAccessService {
   }
 
   /** A person in the same company who can be given work (not suspended). */
-  async person(userId: string, tenantId: string, role: string) {
-    const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId } });
+  async person(userId: string, tenantId: string, role: string, client: Transaction | PrismaService = this.prisma) {
+    const user = await client.user.findFirst({ where: { id: userId, tenantId } });
     if (!user) throw new BadRequestException(`${role}: no such person in this company`);
     if (user.status === 'SUSPENDED') throw new BadRequestException(`${role}: ${user.email} is suspended and cannot be assigned`);
     return user;
@@ -54,6 +52,8 @@ export class QualityAccessService {
   /** The next reference such as AUD-2026-004 for this company and year. */
   async nextReference(transaction: Transaction, model: 'audit' | 'finding' | 'capa', tenantId: string, prefix: string) {
     const stem = `${prefix}-${new Date().getFullYear()}-`;
+    // Serialise numbering per company and series so parallel requests never pick the same number.
+    await transaction.$queryRawUnsafe('SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext($1))) AS numbering', `${tenantId}:${stem}`);
     const where = { tenantId, reference: { startsWith: stem } };
     const existing = model === 'audit'
       ? await transaction.audit.findMany({ where, select: { reference: true } })
@@ -82,9 +82,45 @@ export class QualityAccessService {
   }
 }
 
+const COMPANY_ONLY = 'Audits, findings, and CAPA belong to a company; sign in as one of its users';
+
+/** Rejects Platform Admin (and any non-company) tokens before request validation runs. */
+@Injectable()
+export class CompanyUserGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const { user } = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    if (user?.scope !== 'TENANT_USER' || !user.tenantId) throw new ForbiddenException(COMPANY_ONLY);
+    return true;
+  }
+}
+
+/** Takes the row lock for an audit, finding, or CAPA so concurrent changes to it run one at a time. */
+export async function lockRow(transaction: Transaction, table: 'Audit' | 'Finding' | 'Capa', id: string) {
+  await transaction.$queryRawUnsafe(`SELECT 1 FROM "${table}" WHERE id = $1 FOR UPDATE`, id);
+}
+
 /** A required date, at midnight UTC if only a date was sent. */
 export function parseDate(value: string, label: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) throw new BadRequestException(`${label} is not a valid date`);
   return date;
+}
+
+/** A due date that is today or later. One day of slack covers users ahead of UTC. */
+export function parseDueDate(value: string, label: string) {
+  const date = parseDate(value, label);
+  const earliest = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  if (date.toISOString().slice(0, 10) < earliest) throw new BadRequestException(`${label} cannot be in the past`);
+  return date;
+}
+
+/** Trimmed text, or null when nothing but whitespace was sent. */
+export function clean(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** Trimmed text that must not be empty (validation already rejects blank input). */
+export function required(value: string): string {
+  return value.trim();
 }

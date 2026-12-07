@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { CompanyUserGuard } from './quality-access.service.js';
 import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
 import { FindingsService } from './findings.service.js';
 import {
@@ -8,12 +9,13 @@ import {
   CreateCapaActionDto,
   CreateFindingDto,
   OpenCapaDto,
+  ReassignCapaDto,
   UpdateCapaDto,
   VerifyCapaDto,
 } from './dto/finding.dto.js';
 
 @Controller()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CompanyUserGuard)
 export class FindingsController {
   constructor(private readonly findings: FindingsService) {}
 
@@ -50,6 +52,11 @@ export class FindingsController {
   @Put('capas/:id')
   updateCapa(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCapaDto) {
     return this.findings.updateCapa(id, dto, request.user);
+  }
+
+  @Put('capas/:id/assignees')
+  reassign(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReassignCapaDto) {
+    return this.findings.reassign(id, dto, request.user);
   }
 
   @Post('capas/:id/actions')

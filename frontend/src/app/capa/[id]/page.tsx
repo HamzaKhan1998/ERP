@@ -20,6 +20,7 @@ import {
   formatDate,
   isOverdue,
   qualityRequest,
+  LONG_TEXT,
   todayPlus,
   uploadFindingEvidence,
 } from '../../quality/quality-client';
@@ -261,9 +262,13 @@ export default function FindingPage() {
                     event.preventDefault();
                     act(`/capas/${capa.id}`, 'PUT', { dueDate: new FormData(event.currentTarget).get('dueDate') }, 'Due date changed.');
                   }}>
-                    <label><span>Change due date</span><input type="date" name="dueDate" required defaultValue={capa.dueDate.slice(0, 10)} /></label>
+                    <label><span>Change due date</span><input type="date" name="dueDate" required min={todayPlus(0)} defaultValue={capa.dueDate.slice(0, 10)} /></label>
                     <button type="submit" className={styles.secondaryButton} disabled={busy}>Save due date</button>
                   </form>
+                )}
+                {can.reassign && (
+                  <ReassignForm key={`${capa.ownerId}-${capa.verifierId}`} options={personOptions} ownerId={capa.ownerId} verifierId={capa.verifierId} busy={busy}
+                    onSave={(body) => act(`/capas/${capa.id}/assignees`, 'PUT', body, 'CAPA reassigned. The new person has been notified.')} />
                 )}
               </section>
             )}
@@ -314,7 +319,7 @@ function OpenCapaForm({ options, loading, busy, onOpen, onClose }: {
       }}>
         <h2>Close without a CAPA</h2>
         <p className={styles.muted}>Use this when no corrective action is justified, for example an observation already addressed or a complaint found to be invalid. The reason is kept on record.</p>
-        <label><span>Justification</span><textarea name="note" rows={3} required /></label>
+        <label><span>Justification</span><textarea name="note" rows={3} required maxLength={LONG_TEXT} /></label>
         <div className={styles.actions}>
           <button type="button" className={styles.secondaryButton} onClick={() => setClosing(false)}>Back</button>
           <button type="submit" className={styles.dangerButton} disabled={busy}>Close finding</button>
@@ -327,6 +332,7 @@ function OpenCapaForm({ options, loading, busy, onOpen, onClose }: {
     <form className={`${styles.panel} ${styles.form}`} onSubmit={(event) => {
       event.preventDefault();
       if (!ownerId || !verifierId) { setError('Choose both a CAPA owner and a verifier.'); return; }
+      if (ownerId === verifierId) { setError('The verifier must be someone other than the CAPA owner.'); return; }
       setError(null);
       onOpen({ ownerId, verifierId, dueDate: String(new FormData(event.currentTarget).get('dueDate')) });
     }}>
@@ -337,7 +343,7 @@ function OpenCapaForm({ options, loading, busy, onOpen, onClose }: {
         <SearchSelect name="ownerId" label="CAPA owner" options={options} loading={loading} required placeholder="Search people" onChange={(option) => setOwnerId(option?.value ?? null)} />
         <SearchSelect name="verifierId" label="Verifier" options={options} loading={loading} required placeholder="Search people" onChange={(option) => setVerifierId(option?.value ?? null)} />
       </div>
-      <label><span>Due date</span><input type="date" name="dueDate" required defaultValue={todayPlus(30)} /></label>
+      <label><span>Due date</span><input type="date" name="dueDate" required min={todayPlus(0)} defaultValue={todayPlus(30)} /></label>
       <div className={styles.actions}>
         <button type="button" className={styles.secondaryButton} onClick={() => setClosing(true)}>No action needed…</button>
         <button type="submit" className={styles.primaryButton} disabled={busy}>Open CAPA</button>
@@ -371,7 +377,7 @@ function CapaAnalysis({ finding, busy, onSave }: {
       });
     }}>
       <h2>Investigation</h2>
-      <label><span>Containment</span><textarea name="containment" rows={3} defaultValue={capa.containment ?? ''} placeholder="What was done straight away to stop the problem spreading — quarantine, sorting, customer notification" /></label>
+      <label><span>Containment</span><textarea name="containment" rows={3} maxLength={LONG_TEXT} defaultValue={capa.containment ?? ''} placeholder="What was done straight away to stop the problem spreading — quarantine, sorting, customer notification" /></label>
       <label>
         <span>Root cause method</span>
         <select name="rootCauseMethod" defaultValue={capa.rootCauseMethod ?? ''}>
@@ -379,7 +385,7 @@ function CapaAnalysis({ finding, busy, onSave }: {
           {ROOT_CAUSE_METHODS.map((method) => <option key={method} value={method}>{method}</option>)}
         </select>
       </label>
-      <label><span>Root cause</span><textarea name="rootCause" rows={4} defaultValue={capa.rootCause ?? ''} placeholder="Why it happened — the underlying cause the corrective action must remove" /></label>
+      <label><span>Root cause</span><textarea name="rootCause" rows={4} maxLength={LONG_TEXT} defaultValue={capa.rootCause ?? ''} placeholder="Why it happened — the underlying cause the corrective action must remove" /></label>
       <div className={styles.actions}><button type="submit" className={styles.secondaryButton} disabled={busy}>Save investigation</button></div>
     </form>
   );
@@ -413,9 +419,9 @@ function AddActionForm({ options, defaultDue, busy, onAdd }: {
             {(Object.keys(ACTION_TYPE_LABEL) as CapaActionType[]).map((value) => <option key={value} value={value}>{ACTION_TYPE_LABEL[value]}</option>)}
           </select>
         </label>
-        <label><span>Due date</span><input type="date" name="dueDate" required defaultValue={defaultDue} /></label>
+        <label><span>Due date</span><input type="date" name="dueDate" required min={todayPlus(0)} defaultValue={defaultDue < todayPlus(0) ? todayPlus(0) : defaultDue} /></label>
       </div>
-      <label><span>What will be done</span><textarea name="description" rows={2} required /></label>
+      <label><span>What will be done</span><textarea name="description" rows={2} required maxLength={LONG_TEXT} /></label>
       <SearchSelect name="ownerId" label="Action owner" options={options} required placeholder="Search people" onChange={(option) => setOwnerId(option?.value ?? null)} />
       <p className={styles.hint}>Correction fixes this occurrence; corrective action removes the root cause so it does not recur; preventive action stops it happening elsewhere.</p>
       <div className={styles.actions}>
@@ -432,7 +438,7 @@ function VerifyForm({ busy, onVerify }: { busy: boolean; onVerify: (effective: b
     <section className={`${styles.panel} ${styles.form}`}>
       <h2>Verify effectiveness</h2>
       <p className={styles.muted}>Check objective evidence that the problem has not recurred and the root cause is removed — records, samples, a follow-up audit.</p>
-      <label><span>Verification note</span><textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="What you checked, and what you found (required if not effective)" /></label>
+      <label><span>Verification note</span><textarea rows={3} maxLength={LONG_TEXT} value={note} onChange={(event) => setNote(event.target.value)} placeholder="What you checked, and what you found (required if not effective)" /></label>
       <div className={styles.actions}>
         <button type="button" className={styles.dangerButton} disabled={busy || !note.trim()} onClick={() => onVerify(false, note)}>Not effective — return</button>
         <button type="button" className={styles.primaryButton} disabled={busy} onClick={() => onVerify(true, note)}>Effective — close CAPA</button>
@@ -447,11 +453,37 @@ function CompleteAction({ busy, onComplete }: { busy: boolean; onComplete: (note
   if (!open) return <button type="button" className={styles.secondaryButton} onClick={() => setOpen(true)}>Mark done</button>;
   return (
     <div style={{ display: 'grid', gap: 6, minWidth: 220 }}>
-      <input className={styles.input} aria-label="What was done (optional)" placeholder="What was done (optional)" value={note} onChange={(event) => setNote(event.target.value)} />
+      <input className={styles.input} maxLength={LONG_TEXT} aria-label="What was done (optional)" placeholder="What was done (optional)" value={note} onChange={(event) => setNote(event.target.value)} />
       <div style={{ display: 'flex', gap: 6, justifyContent: 'end' }}>
         <button type="button" className={styles.secondaryButton} onClick={() => setOpen(false)}>Cancel</button>
         <button type="button" className={styles.primaryButton} disabled={busy} onClick={() => onComplete(note)}>Confirm done</button>
       </div>
     </div>
+  );
+}
+
+function ReassignForm({ options, ownerId, verifierId, busy, onSave }: {
+  options: Option[]; ownerId: string; verifierId: string; busy: boolean;
+  onSave: (body: { ownerId?: string; verifierId?: string }) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [owner, setOwner] = useState(ownerId);
+  const [verifier, setVerifier] = useState(verifierId);
+  if (!open) return <div className={styles.section}><button type="button" className={styles.linkButton} onClick={() => setOpen(true)}>Reassign owner or verifier</button></div>;
+  const unchanged = owner === ownerId && verifier === verifierId;
+  const same = owner === verifier;
+  return (
+    <form className={`${styles.form} ${styles.section}`} onSubmit={(event) => {
+      event.preventDefault();
+      onSave({ ...(owner !== ownerId ? { ownerId: owner } : {}), ...(verifier !== verifierId ? { verifierId: verifier } : {}) });
+    }}>
+      <SearchSelect name="newOwner" label="Owner" options={options} defaultValue={ownerId} required onChange={(option) => setOwner(option?.value ?? ownerId)} />
+      <SearchSelect name="newVerifier" label="Verifier" options={options} defaultValue={verifierId} required onChange={(option) => setVerifier(option?.value ?? verifierId)} />
+      {same && <p className={styles.small} style={{ color: '#a84b4b' }} role="alert">The verifier must be someone other than the owner.</p>}
+      <div className={styles.actions}>
+        <button type="button" className={styles.secondaryButton} onClick={() => setOpen(false)}>Cancel</button>
+        <button type="submit" className={styles.primaryButton} disabled={busy || unchanged || same}>Reassign</button>
+      </div>
+    </form>
   );
 }

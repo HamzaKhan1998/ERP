@@ -7,7 +7,7 @@ import styles from '../../quality/quality.module.css';
 import { DirectoryPerson, apiGet, useApiGet } from '../../lib/api';
 import { useCurrentUser, useQueryParam } from '../../lib/session';
 import { SearchSelect } from '../../components/search-select';
-import { AUDIT_TYPE_LABEL, AuditDetail, AuditType, errorMessage, isQualityLead, qualityRequest, todayPlus } from '../../quality/quality-client';
+import { AUDIT_TYPE_LABEL, AuditDetail, AuditType, LONG_TEXT, SHORT_TEXT, errorMessage, isQualityLead, qualityRequest, todayPlus } from '../../quality/quality-client';
 
 interface ChecklistDraft { key: number; clause: string; requirement: string }
 
@@ -73,6 +73,14 @@ export default function PlanAuditPage() {
       return;
     }
     const items = checklist.filter((item) => item.requirement.trim());
+    if (team.length > 20) {
+      setError('An audit team can have at most 20 auditors besides the lead.');
+      return;
+    }
+    if (items.length > 200) {
+      setError('A checklist can have at most 200 questions.');
+      return;
+    }
     if (!items.length) {
       setError('Add at least one checklist question.');
       return;
@@ -134,7 +142,7 @@ export default function PlanAuditPage() {
             <h2>Audit plan</h2>
             <label>
               <span>Title</span>
-              <input name="title" required defaultValue={existing?.title} placeholder="e.g. Purchasing process audit" />
+              <input name="title" required maxLength={SHORT_TEXT} defaultValue={existing?.title} placeholder="e.g. Purchasing process audit" />
             </label>
             <div className={styles.grid2}>
               <label>
@@ -145,16 +153,16 @@ export default function PlanAuditPage() {
               </label>
               <label>
                 <span>{type === 'SUPPLIER' ? 'Supplier audited' : type === 'CUSTOMER' ? 'Customer (auditing us)' : 'Department or process audited'}</span>
-                <input name="auditee" required defaultValue={existing?.auditee} placeholder={type === 'SUPPLIER' ? 'e.g. SteelCo Ltd' : 'e.g. Purchasing'} />
+                <input name="auditee" required maxLength={SHORT_TEXT} defaultValue={existing?.auditee} placeholder={type === 'SUPPLIER' ? 'e.g. SteelCo Ltd' : 'e.g. Purchasing'} />
               </label>
             </div>
             <label>
               <span>Scope</span>
-              <textarea name="scope" rows={2} required defaultValue={existing?.scope} placeholder="Activities, sites, and period covered" />
+              <textarea name="scope" rows={2} required maxLength={LONG_TEXT} defaultValue={existing?.scope} placeholder="Activities, sites, and period covered" />
             </label>
             <label>
               <span>Audit criteria</span>
-              <input name="criteria" defaultValue={existing?.criteria ?? ''} placeholder="e.g. ISO 9001:2015 clauses 8.4 and 8.6; API Q1 5.6; QSP-PR-001" />
+              <input name="criteria" maxLength={LONG_TEXT} defaultValue={existing?.criteria ?? ''} placeholder="e.g. ISO 9001:2015 clauses 8.4 and 8.6; API Q1 5.6; QSP-PR-001" />
             </label>
             <div className={styles.grid2}>
               <label>
@@ -218,8 +226,8 @@ export default function PlanAuditPage() {
             <div className={styles.checklistEditor}>
               {checklist.map((item, index) => (
                 <div className={styles.checklistRow} key={item.key}>
-                  <input className={styles.input} aria-label={`Clause for question ${index + 1}`} placeholder="Clause" value={item.clause} onChange={(event) => updateItem(item.key, 'clause', event.target.value)} />
-                  <input className={styles.input} aria-label={`Question ${index + 1}`} placeholder="What will the auditor check?" value={item.requirement} onChange={(event) => updateItem(item.key, 'requirement', event.target.value)} />
+                  <input className={styles.input} aria-label={`Clause for question ${index + 1}`} placeholder="Clause" maxLength={SHORT_TEXT} value={item.clause} onChange={(event) => updateItem(item.key, 'clause', event.target.value)} />
+                  <input className={styles.input} aria-label={`Question ${index + 1}`} placeholder="What will the auditor check?" maxLength={LONG_TEXT} value={item.requirement} onChange={(event) => updateItem(item.key, 'requirement', event.target.value)} />
                   <button type="button" className={styles.secondaryButton} aria-label={`Remove question ${index + 1}`} onClick={() => setChecklist((items) => (items.length > 1 ? items.filter((entry) => entry.key !== item.key) : [draft()]))}>Remove</button>
                 </div>
               ))}

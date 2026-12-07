@@ -20,6 +20,8 @@ import {
   formatDate,
   isOverdue,
   isQualityLead,
+  LONG_TEXT,
+  SHORT_TEXT,
   qualityRequest,
   uploadFindingEvidence,
 } from '../quality/quality-client';
@@ -210,8 +212,8 @@ function ReportProblemForm({ onCancel }: { onCancel: () => void }) {
         {' '}Audit findings are raised from the audit itself.
       </p>
       <div className={styles.grid2}>
-        {party && <label><span>{party}</span><input name="externalParty" required placeholder={`${party} name`} /></label>}
-        <label><span>Product, part, or process</span><input name="productOrProcess" placeholder="e.g. 2-7/8&quot; EUE coupling, batch 445" /></label>
+        {party && <label><span>{party}</span><input name="externalParty" required maxLength={SHORT_TEXT} placeholder={`${party} name`} /></label>}
+        <label><span>Product, part, or process</span><input name="productOrProcess" maxLength={SHORT_TEXT} placeholder="e.g. 2-7/8&quot; EUE coupling, batch 445" /></label>
         <label>
           <span>Severity</span>
           <select name="severity" defaultValue="MINOR">
@@ -219,9 +221,9 @@ function ReportProblemForm({ onCancel }: { onCancel: () => void }) {
           </select>
         </label>
       </div>
-      <label><span>Title</span><input name="title" required placeholder="One line describing the problem" /></label>
-      <label><span>What happened?</span><textarea name="description" rows={4} required placeholder="What was found, where, when, and which requirement was not met" /></label>
-      <label><span>Evidence</span><textarea name="evidence" rows={2} placeholder="Inspection report numbers, quantities affected, photos attached below" /></label>
+      <label><span>Title</span><input name="title" required maxLength={SHORT_TEXT} placeholder="One line describing the problem" /></label>
+      <label><span>What happened?</span><textarea name="description" rows={4} required maxLength={LONG_TEXT} placeholder="What was found, where, when, and which requirement was not met" /></label>
+      <label><span>Evidence</span><textarea name="evidence" rows={2} maxLength={LONG_TEXT} placeholder="Inspection report numbers, quantities affected, photos attached below" /></label>
       <SearchSelect
         name="documentId"
         label="Related document (optional)"

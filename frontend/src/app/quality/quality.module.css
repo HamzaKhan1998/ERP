@@ -76,6 +76,12 @@
   gap: 20px;
 }
 
+.body > *,
+.columns > * {
+  /* Grid items default to min-width: auto, which lets a wide table push the page past the screen. */
+  min-width: 0;
+}
+
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -475,6 +481,10 @@
   align-items: start;
 }
 
+.phoneOnly {
+  display: none;
+}
+
 .empty {
   padding: 24px;
   color: #718186;
@@ -506,6 +516,52 @@
 
   .checklistRow {
     grid-template-columns: 1fr;
+  }
+
+  .phoneOnly {
+    display: inline;
+  }
+
+  .wideOnly {
+    display: none !important;
+  }
+
+  /* Tables marked stackTable become one card per row, each cell labelled from data-label. */
+  .stackTable thead {
+    display: none;
+  }
+
+  .stackTable,
+  .stackTable tbody,
+  .stackTable tr,
+  .stackTable td {
+    display: block;
+    width: 100%;
+  }
+
+  .stackTable tr {
+    padding: 12px 0;
+    border-bottom: 1px solid #d3dfdf;
+  }
+
+  .stackTable tr:last-child {
+    border-bottom: 0;
+  }
+
+  .stackTable td {
+    padding: 5px 0;
+    border: 0;
+  }
+
+  .stackTable td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 3px;
+    color: #52646a;
+    font-size: 0.68rem;
+    font-weight: 900;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
   }
 }
 

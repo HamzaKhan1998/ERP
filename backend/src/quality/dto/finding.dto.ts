@@ -1,4 +1,5 @@
-import { IsBoolean, IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, ValidateIf } from 'class-validator';
+import { CalendarDate, LONG_TEXT, NotBlank, SHORT_TEXT, Text } from './rules.js';
 
 export const FINDING_SOURCES = ['AUDIT', 'NONCONFORMANCE', 'CUSTOMER_COMPLAINT', 'SUPPLIER_ISSUE'] as const;
 export const FINDING_SEVERITIES = ['MAJOR', 'MINOR', 'OBSERVATION'] as const;
@@ -12,25 +13,30 @@ export class CreateFindingDto {
   severity: (typeof FINDING_SEVERITIES)[number];
 
   @IsString()
-  @IsNotEmpty()
+  @NotBlank('Give the finding a title')
+  @Text(SHORT_TEXT)
   title: string;
 
   @IsString()
-  @IsNotEmpty()
+  @NotBlank('Describe what happened')
+  @Text(LONG_TEXT)
   description: string;
 
   @IsOptional()
   @IsString()
+  @Text(LONG_TEXT)
   evidence?: string;
 
   /** The customer or supplier concerned; required for customer complaints and supplier issues. */
-  @ValidateIf((dto: CreateFindingDto) => dto.source === 'CUSTOMER_COMPLAINT' || dto.source === 'SUPPLIER_ISSUE')
+  @ValidateIf((dto: CreateFindingDto) => dto.source === 'CUSTOMER_COMPLAINT' || dto.source === 'SUPPLIER_ISSUE' || dto.externalParty !== undefined)
   @IsString()
-  @IsNotEmpty({ message: 'Name the customer or supplier concerned' })
+  @NotBlank('Name the customer or supplier concerned')
+  @Text(SHORT_TEXT)
   externalParty?: string;
 
   @IsOptional()
   @IsString()
+  @Text(SHORT_TEXT)
   productOrProcess?: string;
 
   /** A related controlled document, such as the procedure that was not followed. */
@@ -39,7 +45,7 @@ export class CreateFindingDto {
   documentId?: string;
 
   /** Required when source is AUDIT. */
-  @ValidateIf((dto: CreateFindingDto) => dto.source === 'AUDIT')
+  @ValidateIf((dto: CreateFindingDto) => dto.source === 'AUDIT' || dto.auditId !== undefined)
   @IsUUID()
   auditId?: string;
 
@@ -50,7 +56,8 @@ export class CreateFindingDto {
 
 export class CloseFindingDto {
   @IsString()
-  @IsNotEmpty({ message: 'Explain why no corrective action is needed' })
+  @NotBlank('Explain why no corrective action is needed')
+  @Text(LONG_TEXT)
   note: string;
 }
 
@@ -61,26 +68,40 @@ export class OpenCapaDto {
   @IsUUID()
   verifierId: string;
 
-  @IsDateString()
+  @CalendarDate()
   dueDate: string;
 }
 
 export class UpdateCapaDto {
   @IsOptional()
   @IsString()
+  @Text(LONG_TEXT)
   containment?: string;
 
   @IsOptional()
   @IsString()
+  @Text(SHORT_TEXT)
   rootCauseMethod?: string;
 
   @IsOptional()
   @IsString()
+  @Text(LONG_TEXT)
   rootCause?: string;
 
   @IsOptional()
-  @IsDateString()
+  @CalendarDate()
   dueDate?: string;
+}
+
+/** Hands a CAPA to a different owner or verifier (quality lead). */
+export class ReassignCapaDto {
+  @IsOptional()
+  @IsUUID()
+  ownerId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  verifierId?: string;
 }
 
 export class CreateCapaActionDto {
@@ -88,19 +109,21 @@ export class CreateCapaActionDto {
   type: (typeof CAPA_ACTION_TYPES)[number];
 
   @IsString()
-  @IsNotEmpty()
+  @NotBlank('Describe the action')
+  @Text(LONG_TEXT)
   description: string;
 
   @IsUUID()
   ownerId: string;
 
-  @IsDateString()
+  @CalendarDate()
   dueDate: string;
 }
 
 export class CompleteCapaActionDto {
   @IsOptional()
   @IsString()
+  @Text(LONG_TEXT)
   note?: string;
 }
 
@@ -108,8 +131,9 @@ export class VerifyCapaDto {
   @IsBoolean()
   effective: boolean;
 
-  @ValidateIf((dto: VerifyCapaDto) => !dto.effective)
+  /** Required (not blank) when not effective; checked in the service. */
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'Explain why the actions were not effective' })
+  @Text(LONG_TEXT)
   note?: string;
 }

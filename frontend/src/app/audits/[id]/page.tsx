@@ -19,6 +19,8 @@ import {
   RESULT_LABEL,
   SEVERITY_LABEL,
   errorMessage,
+  LONG_TEXT,
+  SHORT_TEXT,
   formatDate,
   isQualityLead,
   qualityRequest,
@@ -161,7 +163,7 @@ export default function AuditDetailPage() {
               if (await act(`/audits/${audit.id}/cancel`, { reason }, 'Audit cancelled.')) setCancelling(false);
             }}
           >
-            <label><span>Reason for cancelling</span><textarea name="reason" rows={2} required /></label>
+            <label><span>Reason for cancelling</span><textarea name="reason" rows={2} required maxLength={LONG_TEXT} /></label>
             <div className={styles.actions}>
               <button type="button" className={styles.secondaryButton} onClick={() => setCancelling(false)}>Keep audit</button>
               <button type="submit" className={styles.dangerButton} disabled={busy}>Cancel audit</button>
@@ -191,7 +193,7 @@ export default function AuditDetailPage() {
             </p>
           )}
           <div className={styles.tableWrap}>
-            <table className={styles.table}>
+            <table className={`${styles.table} ${styles.stackTable}`}>
               <thead><tr><th>#</th><th>Clause</th><th>Question</th><th>Result</th><th>Notes / objective evidence</th><th>Finding</th></tr></thead>
               <tbody>
                 {audit.checklist.map((item, index) => {
@@ -199,10 +201,13 @@ export default function AuditDetailPage() {
                   const editable = inProgress && onTeam;
                   return (
                     <tr key={item.id}>
-                      <td>{index + 1}</td>
-                      <td>{item.clause ?? '—'}</td>
+                      <td className={styles.reference}>
+                        <span className={styles.phoneOnly}>Question </span>{index + 1}
+                        <span className={styles.phoneOnly}>{item.clause ? ` · Clause ${item.clause}` : ''}</span>
+                      </td>
+                      <td className={styles.wideOnly}>{item.clause ?? '—'}</td>
                       <td style={{ minWidth: 200 }}>{item.requirement}</td>
-                      <td>
+                      <td data-label="Result">
                         {editable ? (
                           <select
                             className={styles.input}
@@ -210,25 +215,29 @@ export default function AuditDetailPage() {
                             value={item.result ?? ''}
                             onChange={(event) => saveItem(item, { result: (event.target.value || null) as ChecklistResult | null })}
                           >
-                            <option value="">— Not checked —</option>
-                            {(Object.keys(RESULT_LABEL) as ChecklistResult[]).map((value) => <option key={value} value={value}>{RESULT_LABEL[value]}</option>)}
+                            <option value="" disabled={findings.length > 0}>— Not checked —</option>
+                            {(Object.keys(RESULT_LABEL) as ChecklistResult[]).map((value) => (
+                              // A question with a finding must stay a nonconformity or observation.
+                              <option key={value} value={value} disabled={findings.length > 0 && value !== 'NONCONFORMITY' && value !== 'OBSERVATION'}>{RESULT_LABEL[value]}</option>
+                            ))}
                           </select>
                         ) : item.result ? (
                           <span className={`${styles.chip} ${RESULT_CHIP[item.result]}`}>{RESULT_LABEL[item.result]}</span>
                         ) : '—'}
                       </td>
-                      <td style={{ minWidth: 200 }}>
+                      <td data-label="Notes / objective evidence" style={{ minWidth: 200 }}>
                         {editable ? (
                           <textarea
                             className={styles.input}
                             rows={2}
+                            maxLength={LONG_TEXT}
                             aria-label={`Notes for question ${index + 1}`}
                             defaultValue={item.notes ?? ''}
                             onBlur={(event) => { if (event.target.value !== (item.notes ?? '')) saveItem(item, { notes: event.target.value }); }}
                           />
                         ) : <span className={styles.prose}>{item.notes ?? ''}</span>}
                       </td>
-                      <td>
+                      <td data-label="Finding">
                         {findings.map((finding) => (
                           <Link key={finding.id} className={styles.rowLink} href={`/capa/${finding.id}`} style={{ display: 'block' }}>{finding.reference}</Link>
                         ))}
@@ -255,10 +264,10 @@ export default function AuditDetailPage() {
                   {(Object.keys(SEVERITY_LABEL) as FindingSeverity[]).map((value) => <option key={value} value={value}>{SEVERITY_LABEL[value]}</option>)}
                 </select>
               </label>
-              <label><span>Title</span><input name="title" required placeholder="Short statement of the nonconformity" /></label>
+              <label><span>Title</span><input name="title" required maxLength={SHORT_TEXT} placeholder="Short statement of the nonconformity" /></label>
             </div>
-            <label><span>Description (requirement not met)</span><textarea name="description" rows={3} required defaultValue={raisingFor.notes ?? ''} /></label>
-            <label><span>Objective evidence</span><textarea name="evidence" rows={2} placeholder="Records, samples, or interviews that show it" /></label>
+            <label><span>Description (requirement not met)</span><textarea name="description" rows={3} required maxLength={LONG_TEXT} defaultValue={raisingFor.notes ?? ''} /></label>
+            <label><span>Objective evidence</span><textarea name="evidence" rows={2} maxLength={LONG_TEXT} placeholder="Records, samples, or interviews that show it" /></label>
             <div className={styles.actions}>
               <button type="button" className={styles.secondaryButton} onClick={() => setRaisingFor(null)}>Cancel</button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>Raise finding</button>
@@ -272,15 +281,15 @@ export default function AuditDetailPage() {
             <p className={styles.muted}>No findings raised{inProgress ? ' yet' : ''}.</p>
           ) : (
             <div className={styles.tableWrap}>
-              <table className={styles.table}>
+              <table className={`${styles.table} ${styles.stackTable}`}>
                 <thead><tr><th>Finding</th><th>Severity</th><th>Status</th><th>CAPA</th></tr></thead>
                 <tbody>
                   {audit.findings.map((finding) => (
                     <tr key={finding.id}>
                       <td><span className={styles.reference}>{finding.reference}</span><Link className={styles.rowLink} href={`/capa/${finding.id}`}>{finding.title}</Link></td>
-                      <td><span className={`${styles.chip} ${finding.severity === 'MAJOR' ? styles.bad : finding.severity === 'MINOR' ? styles.warn : ''}`}>{SEVERITY_LABEL[finding.severity]}</span></td>
-                      <td>{FINDING_STATUS_LABEL[finding.status]}</td>
-                      <td>{finding.capa ? `${finding.capa.reference} · ${CAPA_STATUS_LABEL[finding.capa.status]} · due ${formatDate(finding.capa.dueDate)}` : '—'}</td>
+                      <td data-label="Severity"><span className={`${styles.chip} ${finding.severity === 'MAJOR' ? styles.bad : finding.severity === 'MINOR' ? styles.warn : ''}`}>{SEVERITY_LABEL[finding.severity]}</span></td>
+                      <td data-label="Status">{FINDING_STATUS_LABEL[finding.status]}</td>
+                      <td data-label="CAPA">{finding.capa ? `${finding.capa.reference} · ${CAPA_STATUS_LABEL[finding.capa.status]} · due ${formatDate(finding.capa.dueDate)}` : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -301,11 +310,11 @@ export default function AuditDetailPage() {
             <h2>Issue the audit report</h2>
             {(unanswered > 0 || unraised > 0) && (
               <div className={`${styles.callout} ${styles.calloutWarn}`}>
-                {unanswered > 0 && <span>{unanswered} checklist question{unanswered === 1 ? '' : 's'} still need a result.</span>}
+                {unanswered > 0 && <span>{unanswered} checklist question{unanswered === 1 ? ' still needs' : 's still need'} a result.</span>}
                 {unraised > 0 && <span>{unraised} nonconformit{unraised === 1 ? 'y needs' : 'ies need'} a finding.</span>}
               </div>
             )}
-            <label><span>Conclusion</span><textarea name="conclusion" rows={4} required placeholder="Overall effectiveness of the audited area, strengths, and the main findings" /></label>
+            <label><span>Conclusion</span><textarea name="conclusion" rows={4} required maxLength={LONG_TEXT} placeholder="Overall effectiveness of the audited area, strengths, and the main findings" /></label>
             <div className={styles.actions}>
               <button type="submit" className={styles.primaryButton} disabled={busy || unanswered > 0 || unraised > 0}>Issue report</button>
             </div>

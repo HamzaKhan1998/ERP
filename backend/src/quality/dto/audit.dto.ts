@@ -1,16 +1,6 @@
 import { Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  ArrayMinSize,
-  IsArray,
-  IsDateString,
-  IsIn,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUUID,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
+import { CalendarDate, LONG_TEXT, NotBlank, SHORT_TEXT, Text } from './rules.js';
 
 export const AUDIT_TYPES = ['INTERNAL', 'EXTERNAL', 'SUPPLIER', 'CUSTOMER'] as const;
 export const CHECKLIST_RESULTS = ['CONFORMS', 'NONCONFORMITY', 'OBSERVATION', 'NOT_APPLICABLE'] as const;
@@ -18,40 +8,46 @@ export const CHECKLIST_RESULTS = ['CONFORMS', 'NONCONFORMITY', 'OBSERVATION', 'N
 export class ChecklistItemDto {
   @IsOptional()
   @IsString()
+  @Text(SHORT_TEXT)
   clause?: string;
 
   @IsString()
-  @IsNotEmpty()
+  @NotBlank('Every checklist question needs text')
+  @Text(LONG_TEXT)
   requirement: string;
 }
 
 /** An audit plan: used to plan an audit and to change it while it is still PLANNED. */
 export class AuditPlanDto {
   @IsString()
-  @IsNotEmpty()
+  @NotBlank('Give the audit a title')
+  @Text(SHORT_TEXT)
   title: string;
 
   @IsIn(AUDIT_TYPES)
   type: (typeof AUDIT_TYPES)[number];
 
   @IsString()
-  @IsNotEmpty()
+  @NotBlank('Describe the audit scope')
+  @Text(LONG_TEXT)
   scope: string;
 
   @IsOptional()
   @IsString()
+  @Text(LONG_TEXT)
   criteria?: string;
 
   /** The department or process audited, or the supplier or customer organisation. */
   @IsString()
-  @IsNotEmpty()
+  @NotBlank('Name the auditee')
+  @Text(SHORT_TEXT)
   auditee: string;
 
-  @IsDateString()
+  @CalendarDate()
   plannedStart: string;
 
   @IsOptional()
-  @IsDateString()
+  @CalendarDate()
   plannedEnd?: string;
 
   @IsUUID()
@@ -65,7 +61,7 @@ export class AuditPlanDto {
 
   @IsArray()
   @ArrayMinSize(1, { message: 'Add at least one checklist question' })
-  @ArrayMaxSize(200)
+  @ArrayMaxSize(200, { message: 'A checklist can have at most 200 questions' })
   @ValidateNested({ each: true })
   @Type(() => ChecklistItemDto)
   checklist: ChecklistItemDto[];
@@ -79,17 +75,20 @@ export class UpdateChecklistItemDto {
 
   @IsOptional()
   @IsString()
+  @Text(LONG_TEXT)
   notes?: string;
 }
 
 export class IssueAuditReportDto {
   @IsString()
-  @IsNotEmpty({ message: 'Write the audit conclusion before issuing the report' })
+  @NotBlank('Write the audit conclusion before issuing the report')
+  @Text(LONG_TEXT)
   conclusion: string;
 }
 
 export class CancelAuditDto {
   @IsString()
-  @IsNotEmpty({ message: 'Give a reason for cancelling the audit' })
+  @NotBlank('Give a reason for cancelling the audit')
+  @Text(LONG_TEXT)
   reason: string;
 }
