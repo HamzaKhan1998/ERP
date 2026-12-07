@@ -6,7 +6,11 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ## Current Implementation Status
 
-### Latest changes: review sign-off, editing drafts, and form approval
+### Latest changes: login secret required in production
+
+- With `NODE_ENV=production`, the backend refuses to start unless `JWT_SECRET` is set to a random value of at least 32 characters. Previously a missing `JWT_SECRET` silently fell back to a development secret written in the code, which would let anyone who has read the code create a valid login token for any account. In local development nothing changes: without `JWT_SECRET` it still starts, using the development secret, and logs a warning.
+
+### Earlier changes: review sign-off, editing drafts, and form approval
 
 - **Reviewed By signs off before Approved By.** Submitting a procedure moves it to `PENDING_REVIEW` and into the Reviewed By person's queue. Their sign-off moves it to `PENDING_APPROVAL` for the Approved By person; either of them can return it for correction with a comment. Each decision is recorded with its step (`ApprovalDecision.stage`: `REVIEW` or `APPROVAL`), and each step's completion date is kept on the workflow assignment.
 - **Drafts and returned documents can be edited and resubmitted.** Saving a new procedure now opens its detail page instead of leaving the form filled in, so saving twice no longer creates two documents. The detail page offers **Edit draft** and **Submit for review** to the Prepared By person, the document's creator, and Tenant Admins, shows a Prepared → Reviewed → Approved → Published tracker, and shows the comment of whoever returned it. Resubmitting restarts the review.
@@ -956,7 +960,7 @@ The backend now verifies Bearer JWTs on protected routes:
 - Platform Admin tenant routes require a valid `PLATFORM_ADMIN` token.
 - Every authenticated request re-checks the database: the user must still be `ACTIVE`, a tenant user's tenant must not be `SUSPENDED`, and Tenant Admin and Platform Admin rights are read from the current account rather than from the token. Suspensions and role changes therefore take effect immediately.
 
-Tokens expire after 8 hours. They are signed with the `JWT_SECRET` environment variable; if it is not set, the backend falls back to a development-only secret, so always set it outside local development.
+Tokens expire after 8 hours. They are signed with the `JWT_SECRET` environment variable. With `NODE_ENV=production` the backend will not start unless `JWT_SECRET` is at least 32 characters and is not the development secret. In development, if it is not set, the backend falls back to a development-only secret and logs a warning.
 
 Smoke-test result:
 
@@ -1820,7 +1824,8 @@ Backend environment variables:
 | Variable | Required | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Yes | PostgreSQL connection string, e.g. `postgresql://postgres:<your-db-password>@localhost:5432/erp` |
-| `JWT_SECRET` | Outside local development | Secret used to sign login tokens. Falls back to a development-only value if unset. |
+| `JWT_SECRET` | In production | Secret used to sign login tokens: a random value of at least 32 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. Without `NODE_ENV=production` it falls back to a development-only value, with a warning. |
+| `NODE_ENV` | In production | Set to `production` on any server. The backend then refuses to start without a strong `JWT_SECRET`. Leave unset on your own machine. |
 | `PORT` | No | Backend port (default `3000`) |
 | `SEED_PASSWORD` | No | Password for seeded accounts (default `ChangeMe123!`) |
 
