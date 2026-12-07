@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import styles from './approvals.module.css';
 import { fetchApprovalQueue, recordApprovalDecision } from './approval-client';
+import { roleLabel, useCurrentUser } from '../../lib/session';
 
 type ApprovalStatus = 'Awaiting approval' | 'Returned for correction' | 'Approved';
 
@@ -52,6 +53,7 @@ function mapAssignment(item: import('./approval-client').ApprovalAssignment): Ap
 }
 
 export default function ApprovalsPage() {
+  const currentUser = useCurrentUser();
   const [documents, setDocuments] = useState<ApprovalDocument[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [comment, setComment] = useState('');
@@ -109,11 +111,13 @@ export default function ApprovalsPage() {
             Review the final controlled version before it becomes the current approved document for the organization.
           </p>
         </div>
-        <div className={styles.identity}>
-          <span>Signed in as</span>
-          <strong>CEO / Managing Director</strong>
-          <small>hamzakhannaghar1998@gmail.com</small>
-        </div>
+        {currentUser && (
+          <div className={styles.identity}>
+            <span>Signed in as</span>
+            <strong>{currentUser.name ?? currentUser.email}</strong>
+            <small>{currentUser.name ? `${roleLabel(currentUser)} · ${currentUser.email}` : roleLabel(currentUser)}</small>
+          </div>
+        )}
       </header>
 
       {notice && <div className={styles.notice} role="status">{notice}</div>}

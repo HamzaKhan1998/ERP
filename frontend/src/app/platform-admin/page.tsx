@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import styles from './platform-admin.module.css';
 import { assignTenantAdmin, createTenant, listTenants, PlatformTenant, updateTenantStatus } from './platform-admin-client';
+import { useCurrentUser } from '../lib/session';
 
 type Filter = 'All' | PlatformTenant['status'];
 
@@ -10,6 +11,7 @@ function formatStatus(status: PlatformTenant['status']) { return status.charAt(0
 function initials(name: string) { return name.split(/\s+/).map((part) => part[0]).join('').slice(0, 3).toUpperCase(); }
 
 export default function PlatformAdminPage() {
+  const currentUser = useCurrentUser();
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
@@ -63,7 +65,7 @@ export default function PlatformAdminPage() {
   }
 
   return <main className={styles.page}>
-    <header className={styles.topbar}><div><p className={styles.kicker}>Platform control room</p><h1>Platform Administration</h1><p className={styles.intro}>Manage client tenants, onboarding, and Tenant Admin access from one place.</p></div><div className={styles.identity}><span className={styles.identityLabel}>Signed in as Platform Admin</span><strong>hamzakhannaghar1998@gmail.com</strong></div></header>
+    <header className={styles.topbar}><div><p className={styles.kicker}>Platform control room</p><h1>Platform Administration</h1><p className={styles.intro}>Manage client tenants, onboarding, and Tenant Admin access from one place.</p></div>{currentUser && <div className={styles.identity}><span className={styles.identityLabel}>Signed in as Platform Admin</span><strong>{currentUser.email}</strong></div>}</header>
     <section className={styles.metrics} aria-label="Platform summary"><article className={styles.metric}><span>Total client tenants</span><strong>{tenants.length}</strong><small>Across the platform</small></article><article className={styles.metric}><span>Active tenants</span><strong>{activeCount}</strong><small>Currently operational</small></article><article className={styles.metric}><span>Onboarding</span><strong>{onboardingCount}</strong><small>Need follow-up</small></article><article className={styles.metric}><span>Total tenant users</span><strong>{totalUsers}</strong><small>Across all companies</small></article></section>
     <section className={styles.workspace}><div className={styles.sectionHeading}><div><p className={styles.kicker}>Tenant directory</p><h2>Client companies</h2></div><button className={styles.primaryButton} type="button" onClick={() => setModal('tenant')}>Add client tenant</button></div>
       <div className={styles.toolbar}><label className={styles.searchField}><span>Search tenants</span><input type="search" placeholder="Company, subdomain, or admin email" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className={styles.filterField}><span>Show</span><select value={filter} onChange={(event) => setFilter(event.target.value as Filter)}><option>All</option><option value="ACTIVE">Active</option><option value="ONBOARDING">Onboarding</option><option value="SUSPENDED">Suspended</option></select></label></div>
