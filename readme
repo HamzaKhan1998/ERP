@@ -6,7 +6,15 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ## Current Implementation Status
 
-### Latest changes: navigation, identity, and local setup
+### Latest changes: review sign-off, editing drafts, and form approval
+
+- **Reviewed By signs off before Approved By.** Submitting a procedure moves it to `PENDING_REVIEW` and into the Reviewed By person's queue. Their sign-off moves it to `PENDING_APPROVAL` for the Approved By person; either of them can return it for correction with a comment. Each decision is recorded with its step (`ApprovalDecision.stage`: `REVIEW` or `APPROVAL`), and each step's completion date is kept on the workflow assignment.
+- **Drafts and returned documents can be edited and resubmitted.** Saving a new procedure now opens its detail page instead of leaving the form filled in, so saving twice no longer creates two documents. The detail page offers **Edit draft** and **Submit for review** to the Prepared By person, the document's creator, and Tenant Admins, shows a Prepared → Reviewed → Approved → Published tracker, and shows the comment of whoever returned it. Resubmitting restarts the review.
+- **Level 4 form revisions are approved before use.** A new template names its approver and is submitted straight away. The approver decides on the Approvals page; approving makes the revision current, returning sends it back for edits. Quality records can only be completed against an approved revision. Templates created before this change show **Draft, not submitted** and can be submitted from their form page.
+- **Password hashes are never returned by the API.** Responses that included people (assignments, approvals, change requests, records) previously contained each person's full account row, including the password hash. Prisma now omits that column from every query unless a query asks for it (only sign-in does).
+- The home page separates documents to review from documents to approve, lists form revisions to approve, and lists documents returned to you for correction.
+
+### Earlier changes: navigation, identity, and local setup
 
 - The header groups the document-control pages (Document register, Approvals, Change requests, Periodic reviews) under one **Documents** menu, so every link fits on one line instead of scrolling sideways.
 - The Approvals and Platform Admin pages show the signed-in user in their "Signed in as" panels instead of a fixed name and email address.
@@ -95,13 +103,14 @@ A review of the code against this README found places where the behavior did not
 - Updated template creation to create an initial revision (`revisionNumber = 1`, `status = DRAFT`) and nest field definitions under that revision.
 - Updated quality-record creation to persist both `templateId` and `formVersionId` for audit lineage.
 
-New form templates are created at revision 1 in `DRAFT`. There is no approval step for form revisions yet, so quality records are captured against the latest revision even while it is a draft, and `FormVersionApproval` is not yet written.
+New form templates are created at revision 1 in `DRAFT` and become `CURRENT` when their approver approves them (see **Level 4 Forms and Quality Records Implementation**). Quality records are captured against the current revision only.
 
 ### Recent migrations
 
 - `backend/prisma/migrations/20260825120000_add_form_versioning_recover/migration.sql`
 - `backend/prisma/migrations/20260825134500_add_file_evidence_governance_mvp/migration.sql`
 - `backend/prisma/migrations/20261201000000_add_user_department/migration.sql` (adds `User.department`)
+- `backend/prisma/migrations/20261207120000_add_review_stage_and_form_approval/migration.sql` (adds the `PENDING_REVIEW` document status, `ApprovalDecision.stage`, `Document.createdById`, and who submitted a form revision and when)
 
 The form-versioning migration is intentionally idempotent to safely recover from partial prior migration attempts. Apply pending migrations to a local database with:
 
@@ -214,12 +223,12 @@ frontend/src/app/
 ├── audit-logs/                   Tenant and platform audit history
 ├── documents/
 │   ├── page.tsx                  Document Master List
-│   ├── [id]/                     Document detail, publish, raise change request
-│   ├── procedures/new/           Level 2 procedure form
-│   ├── approvals/                CEO/MD approval workspace
+│   ├── [id]/                     Document detail: workflow tracker, edit/submit, publish, raise change request
+│   ├── procedures/               Level 2 procedure form (new/ and [id]/edit/ share procedure-form.tsx)
+│   ├── approvals/                Review and approval workspace (documents and form revisions)
 │   ├── change-requests/          Document change workflow
 │   └── periodic-reviews/         Periodic review workflow
-├── forms/                        Level 4 templates and quality records
+├── forms/                        Level 4 templates (create, edit, submit for approval) and quality records
 ├── login/                        Tenant and Platform Admin login
 └── workspace/                    Notifications and training tasks
 
@@ -677,6 +686,7 @@ The Level 4 form workspace is available at:
 ```text
 /forms
 /forms/templates/new
+/forms/templates/:id/edit
 /forms/:id
 ```
 
@@ -685,16 +695,36 @@ The secured backend API supports:
 ```text
 GET  /forms/templates
 GET  /forms/templates/:id
-POST /forms/templates
+POST /forms/templates                     (optional approverId submits revision 1 straight away)
+PUT  /forms/templates/:id                 (edit a draft or returned revision)
+POST /forms/templates/:id/submit          ({ approverId }: submit or resubmit the draft revision)
+GET  /forms/approvals                     (form revisions waiting for the signed-in user)
+POST /forms/versions/:versionId/decision  ({ decision: APPROVED | RETURNED_FOR_CORRECTION, comment })
 GET  /forms/records
 POST /forms/records
 ```
 
 `FormTemplate` is the controlled Level 4 form identity. Each template now contains versioned revisions through `FormVersion`, and each revision contains its own `FormField` set. `QualityRecord` represents captured activity data and stores both `templateId` and `formVersionId` for revision-level traceability. Required fields are validated before a completed record is stored, and dropdown answers must be one of the template's listed options.
 
-Form revisions do not yet have an approval step: new templates stay at revision 1 in `DRAFT`, and records are captured against that revision.
+Form revisions are approved before records can be completed against them:
 
-The current service behavior returns top-level `fields` from the current or latest template version to keep existing frontend pages compatible while preserving the full version list for richer workflows.
+```text
+Template created (revision 1, DRAFT) and submitted to the chosen approver
+          |
+          v
+Approver decides on the Approvals page
+          |
+          +-----------------------------+
+          |                             |
+          v                             v
+Approved: revision becomes      Returned: the comment is shown on the
+CURRENT (any earlier current    form page; the draft can be edited
+revision is SUPERSEDED)         and resubmitted
+```
+
+`FormVersionApproval` records the assigned approver (`reviewedById`), who submitted it and when, and the decision with its comment. Only the assigned approver can decide. A revision waiting for its approver cannot be edited. If a draft revision already has completed records (captured before approvals were required), its fields cannot change, though its title and description can.
+
+Each template response includes `approvalStatus` (`APPROVED`, `NOT_SUBMITTED`, `PENDING_APPROVAL`, or `RETURNED`), `currentVersion` (the approved revision, or null), and `latestVersion`. Top-level `fields` are the current revision's fields, or the latest draft's until one is approved. Creating a new revision of an already-approved form is not built yet.
 
 Level 4 templates can optionally link to a parent procedure or work instruction (chosen from a searchable list in the template builder). `FILE` fields accept PDF, JPEG, and PNG uploads after a quality record is created:
 
@@ -723,24 +753,44 @@ The current UI includes:
 - revision history row
 - Save Draft and Submit for Review actions
 
-The form now sends structured procedure data to NestJS using the authenticated JWT. Save Draft creates a persisted draft, while Submit for Review creates the document and moves it to `PENDING_APPROVAL`. Effective dates, review intervals, compliance references, and revision history are persisted; parent Level 4 template selection and richer revision-history editing remain UI enhancements.
+The form sends structured procedure data to NestJS using the authenticated JWT. Save Draft creates a persisted draft and opens its detail page; Submit for Review also moves it to `PENDING_REVIEW`. Effective dates, review intervals, compliance references, and revision history are persisted; parent Level 4 template selection and richer revision-history editing remain UI enhancements. The department field is not stored yet.
 
-Current limitations:
+A draft, or a document returned for correction, is edited at:
 
-- A saved draft cannot be reopened and edited yet. Each save creates a new document, and a document returned for correction cannot yet be edited and resubmitted from the UI.
-- Submitting sends the document directly to the **Approved By** user. **Reviewed By** is recorded on the document but does not yet have its own sign-off step.
+```text
+http://localhost:3001/documents/procedures/:id/edit
+```
 
-### CEO/MD Approver Workspace
+The same form opens with the saved values. Only the Prepared By person, the person who created the document, or a Tenant Admin can edit or submit it. Edits apply to the document's latest version. A revision created from a change request keeps the issued document's control number, and takes effect when it is published unless an effective date is entered. The form edits one compliance reference and one revision-history row; further rows on the version are kept.
 
-The approval workspace is available at:
+The approval chain is:
+
+```text
+Prepared By saves and submits (DRAFT or RETURNED_FOR_CORRECTION -> PENDING_REVIEW)
+          |
+          v
+Reviewed By signs off (-> PENDING_APPROVAL) or returns it (-> RETURNED_FOR_CORRECTION)
+          |
+          v
+Approved By approves and signs (-> APPROVED) or returns it (-> RETURNED_FOR_CORRECTION)
+          |
+          v
+Tenant Admin publishes (-> PUBLISHED)
+```
+
+A returned document goes back to Prepared By with the comment, and resubmitting it starts again at review. Documents already waiting for approval when this step was added continue straight to the approver.
+
+### Reviewer and Approver Workspace
+
+The review and approval workspace is available at:
 
 ```text
 http://localhost:3001/documents/approvals
 ```
 
-It represents the experience for the person assigned as **Approved By**, normally the CEO or Managing Director. The workspace includes:
+It lists the documents waiting for the signed-in user as **Reviewed By** (labelled "Awaiting your review") or as **Approved By** (normally the CEO or Managing Director, labelled "Awaiting your approval"), and the Level 4 form revisions waiting for their approval. For each document the workspace includes:
 
-- documents awaiting the approver's decision
+- documents awaiting the user's review or approval decision, with earlier decisions on the same version (for example the reviewer's sign-off, or a previous return)
 - document control number, issue/revision, department, and due date
 - Process Owner, Prepared By, and Reviewed By identities
 - purpose and procedure summary
@@ -748,12 +798,12 @@ It represents the experience for the person assigned as **Approved By**, normall
 - related Level 4 forms and related documents
 - revision context
 - approval comments
-- Approve and Sign action
+- Mark as Reviewed (review step) or Approve and Sign (approval step)
 - Return for Correction action
 
 The approver does not silently edit the document. Approval applies to the selected document version and records the decision. Returning a document sends it back to the process owner for correction while preserving the approver's comments in the future audit trail.
 
-The workspace now loads assigned documents from `GET /documents/approvals` and records decisions through `POST /documents/versions/:versionId/decision`. Approval comments and document-version decisions are persisted by the backend. Electronic signature, notifications, and a richer document preview remain future additions.
+The workspace loads assigned documents from `GET /documents/approvals` and records decisions through `POST /documents/versions/:versionId/decision`; the backend applies the decision to whichever step the document is waiting for, and only that step's assigned person can make it. Approval comments and document-version decisions are persisted by the backend. Electronic signature, notifications, and a richer document preview remain future additions.
 
 The "Signed in as" panel shows the signed-in user's name, role, and email address.
 
@@ -937,6 +987,7 @@ The Prisma-backed document endpoints are available through the NestJS backend:
 ```text
 GET  /documents
 POST /documents/procedures
+PUT  /documents/procedures/:id
 GET  /documents/:id
 POST /documents/:id/submit
 GET  /documents/approvals
@@ -958,9 +1009,10 @@ The API currently supports:
 - loading a document detail view with versions, assignments, compliance references, revision history, files, and approval history
 - creating a Level 2 procedure with a first version
 - assigning Prepared By, Reviewed By, and Approved By users by email
-- submitting draft or returned documents for approval
-- loading the approval queue for the authenticated approver
-- recording an approval or return-for-correction decision
+- editing a draft or returned procedure and its approval chain
+- submitting draft or returned documents for review
+- loading the review and approval queue for the authenticated user
+- recording a review sign-off, an approval, or a return-for-correction decision
 - publishing an approved version
 
 The Document Master List is available at `http://localhost:3001/documents`. It provides search and filters for title, control number, document level, tenant, and lifecycle status, plus version, workflow ownership, review due date, file count, and quality-record count. Selecting a row opens `http://localhost:3001/documents/:id`, where the complete controlled-document context is shown. Document-version attachments are downloadable from the detail view through the authenticated file-download endpoint.
@@ -1117,9 +1169,7 @@ The database must contain the referenced tenant and users before a procedure can
 
 ### Not Yet Completed
 
-- Add a Reviewed By sign-off step before approval
-- Allow a saved draft, or a document returned for correction, to be edited and resubmitted
-- Add an approval step for Level 4 form revisions (`FormVersionApproval`)
+- Create new revisions of an approved Level 4 form
 - Add invitation emails and account activation so invited members and Tenant Admins can set a password and sign in
 - Add malware scanning, retention dates, and legal holds for uploaded evidence
 - Add real email delivery for queued notifications
@@ -1438,16 +1488,16 @@ Completed foundation:
 8. Platform Admin tenant management through backend APIs
 9. Release notifications and training tasks on publication
 10. Application-wide audit log
+11. Reviewed By sign-off, editing and resubmitting drafts, and Level 4 form revision approval
 
 Next priorities:
 
-1. Complete the document workflow: Reviewed By sign-off, editing drafts and returned documents, and form revision approval
-2. Add invitations with email delivery and account activation
-3. Add richer document and record attachment browsing, and read acknowledgements
-4. Add MFA, session management, token revocation, and granular permissions
-5. Add cloud object storage, malware scanning, retention, and backups
-6. Implement audit management, findings, and CAPA
-7. Add automated integration/security tests and production deployment
+1. Add invitations with email delivery and account activation
+2. Add richer document and record attachment browsing, and read acknowledgements
+3. Add MFA, session management, token revocation, and granular permissions
+4. Add cloud object storage, malware scanning, retention, and backups
+5. Implement audit management, findings, and CAPA
+6. Add automated integration/security tests and production deployment
 
 This roadmap keeps the first release focused on the document-control foundation while leaving room to grow into a broader ERP and QMS platform.
 
