@@ -3,3 +3,6 @@ node_modules
 .env
 
 /generated/prisma
+
+# macOS folder metadata
+.DS_Store
