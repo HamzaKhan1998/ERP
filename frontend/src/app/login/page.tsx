@@ -4,9 +4,13 @@ import Link from 'next/link';
 import { useState } from 'react';
 import styles from './login.module.css';
 import { loginTenant } from './auth-client';
+import { postLoginPath, useSignInReason } from '../lib/session';
 
 export default function TenantLoginPage() {
   const [message, setMessage] = useState<string | null>(null);
+
+  // Shown when the user was sent here because their session ended.
+  const reason = useSignInReason();
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -14,12 +18,12 @@ export default function TenantLoginPage() {
     setMessage(null);
 
     try {
-      await loginTenant({
+      const body = await loginTenant({
         subdomain: String(form.get('subdomain')),
         email: String(form.get('email')),
         password: String(form.get('password')),
       });
-      window.location.assign('/tenant-admin');
+      window.location.assign(postLoginPath(body.user));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to sign in');
     }
@@ -54,7 +58,7 @@ export default function TenantLoginPage() {
           <button type="submit">Sign in</button>
         </form>
 
-        {message && <p className={styles.message} role="status">{message}</p>}
+        {(message ?? reason) && <p className={styles.message} role="status">{message ?? reason}</p>}
         <p className={styles.support}>Need access? Contact your company Tenant Admin.</p>
         <Link className={styles.switchLink} href="/login/platform-admin">Platform Admin sign in</Link>
       </section>

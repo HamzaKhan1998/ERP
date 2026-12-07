@@ -1,8 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import styles from './procedure-form.module.css';
 import { createProcedure, submitProcedure, uploadProcedureFile } from './procedure-client';
+import { SearchSelect, SearchSelectOption } from '../../../components/search-select';
+import { DirectoryPerson, Loadable, useApiGet } from '../../../lib/api';
 
 const designations = [
   'CEO / Managing Director',
@@ -21,9 +23,67 @@ const standards = [
   'ISO 45001:2018',
 ];
 
+/**
+ * One step of the approval chain: a designation filter (people with that designation
+ * are suggested first) and a picker for the person. The person's email is submitted
+ * under `name`. Falls back to an email field if the directory cannot be loaded.
+ */
+function ApprovalRolePicker({ step, role, name, defaultDesignation, people }: {
+  step: string;
+  role: string;
+  name: string;
+  defaultDesignation: string;
+  people: Loadable<DirectoryPerson[]>;
+}) {
+  const [designation, setDesignation] = useState(defaultDesignation);
+
+  const options = useMemo<SearchSelectOption[]>(() => {
+    const everyone = people.state === 'ready' ? people.data : [];
+    const toOption = (person: DirectoryPerson, group: string): SearchSelectOption => ({
+      value: person.email,
+      label: person.name,
+      description: [person.designation ?? 'No designation', person.email, person.status === 'INVITED' ? 'invited, not yet active' : null].filter(Boolean).join(' · '),
+      group,
+    });
+    const suggested = everyone.filter((person) => person.designation === designation);
+    const others = everyone.filter((person) => person.designation !== designation);
+    return [
+      ...suggested.map((person) => toOption(person, `Suggested: ${designation}`)),
+      ...others.map((person) => toOption(person, suggested.length ? 'Everyone else' : 'Everyone')),
+    ];
+  }, [people, designation]);
+
+  return (
+    <div className={styles.approvalCard}>
+      <span className={styles.approvalStep}>{step}</span>
+      <strong>{role}</strong>
+      <label className={styles.designationField}>
+        <span>Designation</span>
+        <select name={`${name}Designation`} value={designation} onChange={(event) => setDesignation(event.target.value)}>
+          {designations.map((item) => <option key={item}>{item}</option>)}
+        </select>
+      </label>
+      {people.state === 'error' ? (
+        <input name={name} type="email" required placeholder="Person's email address" aria-label={`${step} email address`} />
+      ) : (
+        <SearchSelect
+          name={name}
+          label={`${step} person`}
+          options={options}
+          loading={people.state === 'loading'}
+          required
+          placeholder="Search by name, email, or designation"
+          emptyText="No matching people in your company"
+        />
+      )}
+    </div>
+  );
+}
+
 export default function NewProcedurePage() {
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const people = useApiGet<DirectoryPerson[]>('/directory/people');
 
   async function handleSave(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -168,31 +228,13 @@ export default function NewProcedurePage() {
             <p>The tenant&apos;s organizational designation is separate from system permissions.</p>
           </div>
           <div className={styles.approvalGrid}>
-            <label className={styles.approvalCard}>
-              <span className={styles.approvalStep}>Prepared By</span>
-              <strong>Process owner</strong>
-              <select name="preparedByDesignation" defaultValue="Departmental Head">
-                {designations.map((designation) => <option key={designation}>{designation}</option>)}
-              </select>
-              <input name="preparedBy" placeholder="Search or select person" />
-            </label>
-            <label className={styles.approvalCard}>
-              <span className={styles.approvalStep}>Reviewed By</span>
-              <strong>Management review</strong>
-              <select name="reviewedByDesignation" defaultValue="Management Representative">
-                {designations.map((designation) => <option key={designation}>{designation}</option>)}
-              </select>
-              <input name="reviewedBy" placeholder="Search or select person" />
-            </label>
-            <label className={styles.approvalCard}>
-              <span className={styles.approvalStep}>Approved By</span>
-              <strong>Final authority</strong>
-              <select name="approvedByDesignation" defaultValue="CEO / Managing Director">
-                {designations.map((designation) => <option key={designation}>{designation}</option>)}
-              </select>
-              <input name="approvedBy" placeholder="Search or select person" />
-            </label>
+            <ApprovalRolePicker step="Prepared By" role="Process owner" name="preparedBy" defaultDesignation="Departmental Head" people={people} />
+            <ApprovalRolePicker step="Reviewed By" role="Management review" name="reviewedBy" defaultDesignation="Management Representative" people={people} />
+            <ApprovalRolePicker step="Approved By" role="Final authority" name="approvedBy" defaultDesignation="CEO / Managing Director" people={people} />
           </div>
+          {people.state === 'error' && (
+            <p className={styles.pickerNote}>The company directory could not be loaded ({people.message}), so enter each person&apos;s email address.</p>
+          )}
         </section>
 
         <section className={styles.panel}>

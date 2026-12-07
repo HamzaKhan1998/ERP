@@ -83,7 +83,8 @@
 
 .notice {
   position: fixed;
-  top: 22px;
+  /* Bottom corner so it never covers the app header. */
+  bottom: 22px;
   right: 22px;
   z-index: 3;
   margin: 0;

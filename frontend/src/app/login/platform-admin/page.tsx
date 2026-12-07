@@ -4,9 +4,13 @@ import Link from 'next/link';
 import { useState } from 'react';
 import styles from '../login.module.css';
 import { loginPlatform } from '../auth-client';
+import { postLoginPath, useSignInReason } from '../../lib/session';
 
 export default function PlatformAdminLoginPage() {
   const [message, setMessage] = useState<string | null>(null);
+
+  // Shown when the user was sent here because their session ended.
+  const reason = useSignInReason();
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -14,11 +18,11 @@ export default function PlatformAdminLoginPage() {
     setMessage(null);
 
     try {
-      await loginPlatform({
+      const body = await loginPlatform({
         email: String(form.get('email')),
         password: String(form.get('password')),
       });
-      window.location.assign('/platform-admin');
+      window.location.assign(postLoginPath(body.user));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to sign in');
     }
@@ -46,7 +50,7 @@ export default function PlatformAdminLoginPage() {
           <button type="submit">Sign in to platform</button>
         </form>
 
-        {message && <p className={styles.message} role="status">{message}</p>}
+        {(message ?? reason) && <p className={styles.message} role="status">{message ?? reason}</p>}
         <p className={styles.support}>Restricted access for platform operators only.</p>
         <Link className={styles.switchLink} href="/login">Tenant user sign in</Link>
       </section>

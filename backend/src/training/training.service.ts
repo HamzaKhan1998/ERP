@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
@@ -23,7 +23,7 @@ export class TrainingService {
       where: { id, assignedToId: actor.sub, tenantId: actor.tenantId ?? '' },
     });
     if (!task) throw new NotFoundException('Training task not found');
-    if (task.status === 'COMPLETED') throw new BadRequestException('Training task is already complete');
+    if (task.status === 'COMPLETED') throw new ConflictException('Training task is already complete');
     const updated = await this.prisma.trainingTask.update({
       where: { id },
       data: { status: 'COMPLETED', completedAt: new Date() },

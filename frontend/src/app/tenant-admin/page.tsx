@@ -120,7 +120,8 @@ export default function TenantAdminPage() {
 
     try {
       await deleteMember(memberId);
-      setMembers((prev) => prev.filter((m) => m.id !== memberId));
+      // Removal is a soft suspension on the server, so keep the row and show it as inactive.
+      setMembers((prev) => prev.map((m) => (m.id === memberId ? { ...m, status: 'inactive' } : m)));
     } catch (err) {
       alert(
         err instanceof Error ? err.message : 'Failed to delete member',
@@ -273,6 +274,9 @@ export default function TenantAdminPage() {
                             handleRoleChange(member.id, e.target.value)
                           }
                         >
+                          {/* Members without an assigned role (e.g. seeded users or a replaced Tenant Admin) have role MEMBER.
+                              Without this option the select would display "Tenant Admin" for them. */}
+                          <option value="MEMBER">Member (no role)</option>
                           <option value="Tenant Admin">Tenant Admin</option>
                           <option value="Document Owner">Document Owner</option>
                           <option value="Reviewer">Reviewer</option>

@@ -2,11 +2,68 @@
 
 ## Project Overview
 
-This project is an ERP platform intended for ISO/API-style audit and compliance management. The initial development environment is being built locally on Windows, with the eventual production environment planned on Google Cloud Platform (GCP).
+This project is an ERP platform intended for ISO/API-style audit and compliance management. The initial development environment was built locally on Windows (it also runs on macOS and Linux), with the eventual production environment planned on Google Cloud Platform (GCP).
 
 ## Current Implementation Status
 
-### Completed in this cycle
+### Completed in this cycle: aligning the code with this document
+
+A review of the code against this README found places where the behavior did not match what is described here. These were fixed:
+
+**Document control**
+
+- Incorporating a Change Request no longer supersedes the current version early. The previous version stays `CURRENT` (and in force) until the new revision is approved and published.
+- A revision receives its effective date and next review date when it is published. Revisions inherit the review interval of the version they replace.
+- Only one revision of a document can be in progress at a time.
+- The document detail page (`/documents/:id`) has a **Publish version** button for approved versions.
+
+**Periodic review**
+
+- `RETURNED_FOR_CLARIFICATION` records the review but does not reschedule it, so the document stays in the due queue until a decision is made.
+- `RETIRED` documents leave the due-review queue.
+- `REMAINS_VALID` schedules the next review using the document's own review interval (unless a date is entered).
+- The `REVISION_REQUIRED` outcome and the Change Request it creates are now written to the audit log.
+
+**Tenants, users, and access**
+
+- Every authenticated request re-checks that the user is still active and that their tenant is not suspended. Suspending a tenant or a member takes effect immediately rather than when the 8-hour token expires. Suspended tenants are also blocked at login.
+- Re-assigning a Tenant Admin from the Platform Admin console no longer resets an active account to `INVITED`. Assigning a Tenant Admin replaces the tenant's previous Tenant Admin.
+- Giving a member the **Tenant Admin** role in the Tenant Admin page now grants Tenant Admin access (and changing the role removes it). A Tenant Admin cannot demote or remove themselves.
+- Member department is stored (migration `add_user_department`).
+- Member status is reported as `active`, `pending` (invited), or `inactive` (suspended).
+- Member invitations, updates, and removals, Tenant Admin assignment, and tenant status changes are written to the audit log.
+
+**Files and forms**
+
+- Upload validation is logged as `EVIDENCE_VALIDATION_PASSED` with `malwareScan: NOT_PERFORMED`, because malware scanning is not implemented yet.
+- Uploads over 10 MB are rejected before they are read into memory.
+- Dropdown (`SELECT`) fields render as dropdowns when completing a form, and submitted values must be one of the listed options.
+- The template builder can link a form to its parent procedure or work instruction.
+- Saving a form template or a Change Request no longer replaces the success message with an error.
+
+**API error responses**
+
+- Every request body is validated (required fields, email formats, IDs, dates, and allowed values). Previously a missing field could be silently ignored, for example assigning an arbitrary user when an approver email was omitted, or treating any decision other than `APPROVED` as a return for correction.
+- Database errors are returned as 400, 404, or 409 instead of 500 (for example, a duplicate control number is a 409).
+- Downloading a file whose stored content is missing returns 404 instead of crashing the backend.
+- Permission failures return 403 and conflicts with a record's current state return 409. See **Error responses** below.
+
+**Navigation and home page**
+
+- Every page except sign-in has a shared header with links for the signed-in user's role, the current page highlighted, the user's name and role, and **Sign out**.
+- When an API call reports that the session is no longer valid (401), the user is sent to the right sign-in page with a message, and returns to the page they were on after signing in.
+- The home page (`/`) replaces the placeholder dashboard. It shows each user what needs their action, a document register summary, and recent activity (see **Navigation and Home Page** below). Everyone lands there after signing in.
+- New endpoint `GET /auth/me` returns the signed-in user's profile; the login response also includes the user's name and designation.
+
+**Pickers instead of pasted IDs and typed emails**
+
+- Prepared By, Reviewed By, and Approved By are chosen from a searchable list of the company's people. People whose designation matches the card's designation are suggested first.
+- New Change Requests pick the document from a searchable list of approved and published documents. A document's page has a **Raise change request** button that opens the form with that document already selected.
+- The form template builder picks its optional parent procedure or work instruction from a searchable list.
+- Pickers support typing to filter, arrow keys, Enter, and Escape, and are labelled for screen readers. If the list cannot be loaded, the form falls back to typing the email or ID.
+- New endpoint `GET /directory/people` lists the people in the signed-in user's tenant (excluding suspended accounts) for any tenant user, so non-admins can fill in approval chains.
+
+### Completed in the previous cycle
 
 - Added authenticated file downloads to the Document Master List detail view.
 - Added version-level file metadata to the backend document detail payload for frontend download actions.
@@ -18,10 +75,10 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
   - `QualityRecord.formVersionId` relation for traceability to the exact form revision used
 - Migrated existing form template/field data into initial revision records.
 - Applied evidence-governance MVP controls for file assets:
-  - `FileAssetUploadStatus` lifecycle (`PENDING_SCAN`, `ACTIVE`, `QUARANTINED`, `REJECTED`)
-  - immutable SHA-256 storage (`sha256`) alongside existing checksum
-  - retention metadata (`retentionClass`, `retentionUntil`, `legalHold`)
-  - upload validation hardening (MIME, signature, blocked extensions, normalized filenames)
+  - `FileAssetUploadStatus` lifecycle (`PENDING_SCAN`, `ACTIVE`, `QUARANTINED`, `REJECTED`). Uploads that pass validation are currently stored as `ACTIVE` straight away; the other states are reserved for when malware scanning is added.
+  - SHA-256 hash (`sha256`) stored alongside the existing checksum (not yet protected against modification)
+  - retention metadata columns (`retentionClass`, `retentionUntil`, `legalHold`). Only `retentionClass` is set today; retention dates and legal holds are not yet applied.
+  - upload validation hardening (MIME, signature, blocked extensions, normalized filenames, 10 MB limit)
   - `ACTIVE` status enforcement before download
   - audit events for evidence upload, validation pass, and download
 
@@ -31,12 +88,20 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 - Updated template creation to create an initial revision (`revisionNumber = 1`, `status = DRAFT`) and nest field definitions under that revision.
 - Updated quality-record creation to persist both `templateId` and `formVersionId` for audit lineage.
 
-### Applied migration
+New form templates are created at revision 1 in `DRAFT`. There is no approval step for form revisions yet, so quality records are captured against the latest revision even while it is a draft, and `FormVersionApproval` is not yet written.
+
+### Recent migrations
 
 - `backend/prisma/migrations/20260825120000_add_form_versioning_recover/migration.sql`
 - `backend/prisma/migrations/20260825134500_add_file_evidence_governance_mvp/migration.sql`
+- `backend/prisma/migrations/20261201000000_add_user_department/migration.sql` (adds `User.department`)
 
-This migration is intentionally idempotent to safely recover from partial prior migration attempts.
+The form-versioning migration is intentionally idempotent to safely recover from partial prior migration attempts. Apply pending migrations to a local database with:
+
+```bash
+cd backend
+npx prisma migrate deploy
+```
 
 ## Development Stack
 
@@ -128,23 +193,34 @@ Tenant isolation is represented through tenant ownership on users and documents,
 
 ```text
 frontend/src/app/
-├── platform-admin/              Platform Admin tenant console
-├── tenant-admin/                Tenant Admin members and assignments
-├── admin/                       Compatibility redirect to /tenant-admin
-├── audit-logs/                  Tenant and platform audit history
+├── page.tsx                      Role-aware home page (landing page after sign-in)
+├── layout.tsx                    Root layout; renders the shared header on every page
+├── components/
+│   ├── app-header.tsx            Shared header: role-based links, user, Sign out
+│   └── search-select.tsx         Searchable picker used for people and documents
+├── lib/
+│   ├── session.ts                Stored token, current user, landing page, session-expiry redirect
+│   └── api.ts                    Authenticated API reads and shared picker data types
+├── platform-admin/               Platform Admin tenant console
+├── tenant-admin/                 Tenant Admin members and assignments
+├── admin/                        Compatibility redirect to /tenant-admin
+├── audit-logs/                   Tenant and platform audit history
 ├── documents/
+│   ├── page.tsx                  Document Master List
+│   ├── [id]/                     Document detail, publish, raise change request
 │   ├── procedures/new/           Level 2 procedure form
 │   ├── approvals/                CEO/MD approval workspace
 │   ├── change-requests/          Document change workflow
 │   └── periodic-reviews/         Periodic review workflow
 ├── forms/                        Level 4 templates and quality records
 ├── login/                        Tenant and Platform Admin login
-├── workspace/                    Notifications and training tasks
-└── page.tsx                     Main dashboard
+└── workspace/                    Notifications and training tasks
 
 backend/src/
 ├── audit-log/                    Audit history API
-├── auth/                         JWT login and authorization guards
+├── auth/                         JWT login, current user (/auth/me), and authorization guards
+├── common/                       Error filter that maps database errors to 400/404/409
+├── directory/                    People directory for pickers (/directory/people)
 ├── documents/                    Documents, approvals, changes, and reviews
 ├── files/                        PDF/image upload and download
 ├── forms/                        Level 4 templates and quality records
@@ -153,11 +229,17 @@ backend/src/
 ├── platform-admin/               Platform tenant-management API
 ├── tenant-admin/                 Tenant member management API
 ├── prisma/                       Prisma service and database access
+├── main.ts                       Startup: CORS, request validation, error filter
 ├── app.controller.ts             Backend health endpoint
-└── app.module.ts                Root NestJS module
+└── app.module.ts                 Root NestJS module
+
+backend/prisma/
+├── schema.prisma                 Prisma schema used by the backend
+├── migrations/                   Database migrations
+└── seed.ts                       Local development accounts
 
 prisma/
-└── schema.prisma                Shared root Prisma schema
+└── schema.prisma                 Shared root Prisma schema (kept in step with backend/prisma)
 ```
 
 The structure is organized around product domains. The CEO/MD approval experience is located under `frontend/src/app/documents/approvals/`, because approval is a document workflow rather than a separate organizational administration area.
@@ -502,10 +584,12 @@ POST /documents/periodic-reviews
 
 The due-review queue returns current document versions whose `nextReviewDate` has arrived. A permitted Tenant Admin, General Manager, or Management Representative can complete the review after confirming the required organizational, standards, legal, and related-document checks.
 
-- `REMAINS_VALID` records the review and schedules the next review date.
-- `REVISION_REQUIRED` records the review and creates a Change Request.
-- `RETIRED` retires the parent document.
-- `RETURNED_FOR_CLARIFICATION` records that more information is needed.
+- `REMAINS_VALID` records the review and schedules the next review date. If no date is entered, the next review is the document's review interval (in years) from today.
+- `REVISION_REQUIRED` records the review and creates a Change Request. The document stays in the due queue until the revised version is published, which gives it a new review date.
+- `RETIRED` retires the parent document and removes it from the review cycle.
+- `RETURNED_FOR_CLARIFICATION` records that more information is needed. The review date is not changed, so the document stays due until a decision is recorded.
+
+Every outcome is written to the audit log.
 
 ---
 
@@ -598,11 +682,13 @@ GET  /forms/records
 POST /forms/records
 ```
 
-`FormTemplate` is the controlled Level 4 form identity. Each template now contains versioned revisions through `FormVersion`, and each revision contains its own `FormField` set. `QualityRecord` represents captured activity data and stores both `templateId` and `formVersionId` for revision-level traceability. Required fields are validated before a completed record is stored.
+`FormTemplate` is the controlled Level 4 form identity. Each template now contains versioned revisions through `FormVersion`, and each revision contains its own `FormField` set. `QualityRecord` represents captured activity data and stores both `templateId` and `formVersionId` for revision-level traceability. Required fields are validated before a completed record is stored, and dropdown answers must be one of the template's listed options.
+
+Form revisions do not yet have an approval step: new templates stay at revision 1 in `DRAFT`, and records are captured against that revision.
 
 The current service behavior returns top-level `fields` from the current or latest template version to keep existing frontend pages compatible while preserving the full version list for richer workflows.
 
-Level 4 templates can optionally link to a parent procedure or work instruction. `FILE` fields accept PDF, JPEG, and PNG uploads after a quality record is created:
+Level 4 templates can optionally link to a parent procedure or work instruction (chosen from a searchable list in the template builder). `FILE` fields accept PDF, JPEG, and PNG uploads after a quality record is created:
 
 ```text
 POST /files/records/:recordId
@@ -615,14 +701,14 @@ The file is stored separately from the completed record, with tenant ownership, 
 The first structured procedure form is available at:
 
 ```text
-http://localhost:3000/documents/procedures/new
+http://localhost:3001/documents/procedures/new
 ```
 
 The current UI includes:
 
 - document title, control number, issue/revision, review interval, department, and effective date
-- Prepared By, Reviewed By, and Approved By assignment cards
-- organizational designation selection for the approval chain
+- Prepared By, Reviewed By, and Approved By assignment cards, each with a searchable people picker (from `GET /directory/people`)
+- organizational designation selection for the approval chain; people with the selected designation are suggested first
 - Purpose, Scope, Responsibilities, and Procedure fields
 - Records and related-document fields
 - applicable standard and clause reference
@@ -631,12 +717,17 @@ The current UI includes:
 
 The form now sends structured procedure data to NestJS using the authenticated JWT. Save Draft creates a persisted draft, while Submit for Review creates the document and moves it to `PENDING_APPROVAL`. Effective dates, review intervals, compliance references, and revision history are persisted; parent Level 4 template selection and richer revision-history editing remain UI enhancements.
 
+Current limitations:
+
+- A saved draft cannot be reopened and edited yet. Each save creates a new document, and a document returned for correction cannot yet be edited and resubmitted from the UI.
+- Submitting sends the document directly to the **Approved By** user. **Reviewed By** is recorded on the document but does not yet have its own sign-off step.
+
 ### CEO/MD Approver Workspace
 
 The approval workspace is available at:
 
 ```text
-http://localhost:3000/documents/approvals
+http://localhost:3001/documents/approvals
 ```
 
 It represents the experience for the person assigned as **Approved By**, normally the CEO or Managing Director. The workspace includes:
@@ -656,6 +747,8 @@ The approver does not silently edit the document. Approval applies to the select
 
 The workspace now loads assigned documents from `GET /documents/approvals` and records decisions through `POST /documents/versions/:versionId/decision`. Approval comments and document-version decisions are persisted by the backend. Electronic signature, notifications, and a richer document preview remain future additions.
 
+Known limitation: the page header's "Signed in as" panel still shows a fixed identity (CEO / Managing Director and a hardcoded email address) rather than the signed-in user. The queue and the decisions themselves use the signed-in account; the shared app header shows the correct user.
+
 ### Change Request Workflow
 
 The first slice of Process 2 is available at:
@@ -672,11 +765,12 @@ POST /documents/change-requests
 GET  /documents/change-requests
 GET  /documents/change-requests/:id
 POST /documents/change-requests/:id/review
+POST /documents/change-requests/:id/incorporate
 ```
 
-The workflow captures the approved document, existing requirement, proposed change, and reason for change. A tenant user submits the request as `SUBMITTED`. A General Manager or Management Representative in the same tenant can accept it as `ACCEPTED_FOR_CHANGE` or reject it, with reviewer identity, comment, and timestamp persisted.
+The workflow captures the approved document (chosen from a list of approved and published documents, or pre-selected from the document's **Raise change request** button), existing requirement, proposed change, and reason for change. A tenant user submits the request as `SUBMITTED`. A General Manager or Management Representative in the same tenant can accept it as `ACCEPTED_FOR_CHANGE` or reject it, with reviewer identity, comment, and timestamp persisted.
 
-Accepted requests now create the next draft version, supersede the prior version, copy the original Prepared By / Reviewed By / Approved By assignments, and link the new version back to the request. The new revision then completes the normal review, approval, and publication cycle.
+Incorporating an accepted request (by the requester or a Tenant Admin) creates the next draft version, copies the original Prepared By / Reviewed By / Approved By assignments and review interval, and links the new version back to the request. The previous version stays `CURRENT` and in force while the new revision completes the normal approval and publication cycle. Only one revision of a document can be in progress at a time.
 
 The publication endpoint is:
 
@@ -684,7 +778,9 @@ The publication endpoint is:
 POST /documents/versions/:versionId/publish
 ```
 
-Only an approved version can be published. Publishing marks the selected version `CURRENT`, marks older versions `SUPERSEDED`, and changes the parent document to `PUBLISHED`.
+Only an approved version can be published, and only by a Tenant Admin or Platform Admin. Publishing marks the selected version `CURRENT`, marks older versions `SUPERSEDED`, and changes the parent document to `PUBLISHED`. A version without dates (such as a revision created from a Change Request) receives today's effective date and a next review date based on its review interval.
+
+In the UI, open the document at `/documents/:id` and use **Publish version** on the approved version.
 
 ### Notifications and Training Workspace
 
@@ -719,7 +815,9 @@ The API is:
 GET /audit-logs
 ```
 
-The audit log records actions such as document creation, approval, publication, Change Request decisions, periodic reviews, notification acknowledgements, and training completion. Records are tenant-scoped for tenant users, while Platform Admin can inspect platform-wide entries. External email delivery remains intentionally deferred until an email service account or provider is configured.
+The audit log records actions such as document creation, approval, publication, Change Request creation, decisions, and incorporation, periodic reviews (every outcome), notification acknowledgements, training completion, evidence upload, validation, and download, member invitations, updates, and removals, Tenant Admin assignment, and tenant status changes. Records are tenant-scoped for tenant users, while Platform Admin can inspect platform-wide entries. The most recent 200 entries are returned.
+
+Audit entries are not yet protected against modification or deletion at the database level. External email delivery remains intentionally deferred until an email service account or provider is configured.
 
 ### Separate Login Experiences
 
@@ -743,6 +841,29 @@ The Platform Admin login asks for:
 
 This separation reflects the security boundary in the product. Tenant users enter one company workspace, while the Platform Admin can manage the platform and all client tenants.
 
+### Navigation and Home Page
+
+After signing in, everyone lands on the home page (`/`). The shared header links to the pages each role can use:
+
+| Role | Header links |
+|---|---|
+| Tenant user | Home, My work, Documents, Approvals, Change requests, Periodic reviews, Forms, Audit log |
+| Tenant Admin | The tenant user links plus **Members** |
+| Platform Admin | Home, Tenants, Documents, Change requests, Periodic reviews, Audit log |
+
+The home page is built from the existing APIs and adapts to the role:
+
+- **Tenant users** see cards for documents awaiting their approval, training to complete (with overdue count), and unread updates, plus their own open change requests.
+- **General Managers and Management Representatives** also see periodic reviews due and change requests waiting for their review. **Tenant Admins** also see periodic reviews due and approved versions ready to publish.
+- A **Needs your attention** list combines these into actions, with approvals and overdue training first.
+- A **Document register** summary (published, pending approval, approved but not published, draft or returned) and the latest **audit activity**.
+- **Platform Admin** sees tenant counts by status, tenants without a Tenant Admin, open change requests across tenants, the register summary, and recent activity.
+- Signed-out visitors see a short introduction with links to both sign-in pages.
+
+Each section loads independently, so if one API fails the rest of the page still works and that section says it could not be loaded.
+
+The session token is kept in the browser's local storage (`erp_access_token`). Signing out removes it.
+
 The backend authentication endpoints are:
 
 ```text
@@ -752,18 +873,28 @@ POST /auth/platform/login
 
 Successful requests return a signed JWT with a distinct scope: `TENANT_USER` or `PLATFORM_ADMIN`. Local development accounts can be created with:
 
+Windows (PowerShell):
+
 ```powershell
 cd 'C:/Users/User/ERP/backend'
-$env:DATABASE_URL='postgresql://postgres:Haroon@123@localhost:5432/erp'
+$env:DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp'
 $env:SEED_PASSWORD='ChangeMe123!'
 npm run db:seed
 ```
 
-Seeded local accounts:
+macOS / Linux:
+
+```bash
+cd backend
+DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp' SEED_PASSWORD='ChangeMe123!' npm run db:seed
+```
+
+The seed creates the tenant **Acme Manufacturing** (subdomain `acme`) and these local accounts, all using `SEED_PASSWORD` (default `ChangeMe123!`):
 
 - Platform Admin: `hamzakhannaghar1998@gmail.com`
-- Tenant user / Tenant Admin: `tenant.admin@acme.com`, subdomain `acme`
+- Tenant Admin: `tenant.admin@acme.com`, subdomain `acme`
 - Tenant CEO/MD approver: `ceo@acme.com`, subdomain `acme`
+- Management Representative: `management.rep@acme.com`, subdomain `acme` (can review Change Requests and complete periodic reviews)
 
 The seeded password is for local development only. Production work still requires MFA, session management, secure secrets, refresh-token/revocation handling, and broader authorization coverage.
 
@@ -775,6 +906,10 @@ The backend now verifies Bearer JWTs on protected routes:
 - Document and approval routes require a valid JWT.
 - Approval queue and decision identity are derived from the authenticated user rather than a request-supplied email.
 - Tenant Admin member routes derive the tenant ID from the authenticated JWT rather than using a hardcoded tenant.
+- Platform Admin tenant routes require a valid `PLATFORM_ADMIN` token.
+- Every authenticated request re-checks the database: the user must still be `ACTIVE`, a tenant user's tenant must not be `SUSPENDED`, and Tenant Admin and Platform Admin rights are read from the current account rather than from the token. Suspensions and role changes therefore take effect immediately.
+
+Tokens expire after 8 hours. They are signed with the `JWT_SECRET` environment variable; if it is not set, the backend falls back to a development-only secret, so always set it outside local development.
 
 Smoke-test result:
 
@@ -783,7 +918,20 @@ Unauthenticated /tenant-admin/members: 401
 Authenticated Tenant Admin /tenant-admin/members: 200
 ```
 
-The remaining security work is to extend Platform Admin authorization to platform APIs, add role-specific document authorization, and implement MFA, session management, and token revocation.
+The remaining security work is to add role-specific document authorization and implement MFA, session management, and token revocation.
+
+### Error responses
+
+Errors are returned as JSON with `statusCode`, a readable `message`, and `error`. Request bodies are validated with `class-validator`; properties that are not part of a request are dropped.
+
+| Status | Meaning | Examples |
+|---|---|---|
+| 400 Bad Request | The request is missing a value or has an invalid one | Missing email, invalid decision or outcome, bad date, unknown role, Prepared By email not found in the tenant, invalid file type |
+| 401 Unauthorized | Not signed in, or the account can no longer be used | Wrong password, missing or expired token, suspended user or tenant |
+| 403 Forbidden | Signed in but not allowed to do this | Not the assigned approver, not a Tenant Admin when publishing, not a GM or Management Representative when reviewing, removing your own admin role |
+| 404 Not Found | The record does not exist, or belongs to another tenant | Unknown document ID, a file whose stored content is missing |
+| 409 Conflict | Clashes with existing data or the record's current state | Duplicate control number, slug, or email; change request already reviewed; revision already in progress; only an approved version can be published |
+| 413 Payload Too Large | Upload over 10 MB | |
 
 ### Document and Approval API
 
@@ -796,6 +944,15 @@ GET  /documents/:id
 POST /documents/:id/submit
 GET  /documents/approvals
 POST /documents/versions/:versionId/decision
+POST /documents/versions/:versionId/publish
+```
+
+File endpoints (PDF, JPEG, or PNG, up to 10 MB, sent as multipart field `file`):
+
+```text
+POST /files/documents/:documentId?versionId=:versionId
+POST /files/records/:recordId
+GET  /files/:fileId/download
 ```
 
 The API currently supports:
@@ -807,8 +964,9 @@ The API currently supports:
 - submitting draft or returned documents for approval
 - loading the approval queue for the authenticated approver
 - recording an approval or return-for-correction decision
+- publishing an approved version
 
-The Document Master List is available at `http://localhost:3000/documents`. It provides search and filters for title, control number, document level, tenant, and lifecycle status, plus version, workflow ownership, review due date, file count, and quality-record count. Selecting a row opens `http://localhost:3000/documents/:id`, where the complete controlled-document context is shown. Document-version attachments are downloadable from the detail view through the authenticated file-download endpoint.
+The Document Master List is available at `http://localhost:3001/documents`. It provides search and filters for title, control number, document level, tenant, and lifecycle status, plus version, workflow ownership, review due date, file count, and quality-record count. Selecting a row opens `http://localhost:3001/documents/:id`, where the complete controlled-document context is shown. Document-version attachments are downloadable from the detail view through the authenticated file-download endpoint.
 
 The database must contain the referenced tenant and users before a procedure can be created. Authentication, authorization, and tenant context are enforced for these protected endpoints.
 
@@ -953,9 +1111,20 @@ The database must contain the referenced tenant and users before a procedure can
 - Added document detail UI at `/documents/:id` with version, workflow, compliance, revision, file, and approval context
 - Verified the authenticated tenant document list returns persisted tenant-owned documents
 - Deferred external email delivery until a service account or provider is configured
+- Fixed workflow, periodic-review, tenant, member, file, and form behavior that did not match this README
+- Added request validation and consistent HTTP error codes (400, 401, 403, 404, 409, 413)
+- Added a shared navigation header with role-based links, sign-out, and redirect to sign-in when a session ends
+- Replaced the placeholder dashboard with a role-aware home page
+- Replaced pasted document IDs and typed approver emails with searchable pickers
+- See **Completed in this cycle** at the top for details of all of the above
 
 ### Not Yet Completed
 
+- Add a Reviewed By sign-off step before approval
+- Allow a saved draft, or a document returned for correction, to be edited and resubmitted
+- Add an approval step for Level 4 form revisions (`FormVersionApproval`)
+- Add invitation emails and account activation so invited members and Tenant Admins can set a password and sign in
+- Add malware scanning, retention dates, and legal holds for uploaded evidence
 - Add real email delivery for queued notifications
 - Add department/HR training ownership and training evidence records
 - Add role-specific document permissions beyond approval assignment checks
@@ -1234,12 +1403,12 @@ The current product is a well-defined prototype foundation, not yet a production
 |---|---|---|
 | Feature completeness | Early functional vertical slice for document control | Complete document, audit, CAPA, training, records, and notification modules |
 | Compliance maturity | Document hierarchy, approval, change, version, periodic-review, and quality-record rules defined and partially persisted | Immutable audit evidence, retention, traceability, and audit-ready reporting |
-| Security | JWT authentication, protected routes, tenant-scoped access, and local file validation implemented | MFA, session controls, token revocation, cloud file controls, and monitoring |
+| Security | JWT authentication, protected routes, tenant-scoped access, per-request account and tenant status checks, and local file validation implemented | MFA, session controls, token revocation, cloud file controls, and monitoring |
 | Document control | Persisted procedures, versions, approvals, Change Requests, supersession, publication, periodic reviews, and Level 4 templates/records | Full electronic signatures, notifications, archive enforcement, retention, and richer record controls |
 | QMS specialization | Good ISO/API-oriented direction | Clause mapping, standard templates, and industry-specific workflows |
 | Multi-tenancy | Tenant context, scoped member/document queries, and secured Platform Admin tenant APIs implemented | Complete database/file isolation and broader tenant administration policies |
 | User management | JWT login, Tenant Admin persistence, designations, workflow assignments, and Platform Admin tenant assignment implemented | Real invitations, MFA, granular permissions, delegation, and access history |
-| Files and evidence | Local PDF/image upload, record attachments, metadata, checksum, and tenant-authorized download implemented | Cloud object storage, malware scanning, retention, previews, and production access controls |
+| Files and evidence | Local PDF/image upload (validated, 10 MB limit), record attachments, metadata, checksum, and tenant-authorized download implemented; no malware scanning yet | Cloud object storage, malware scanning, retention, previews, and production access controls |
 | Integrations | Not implemented | Email, cloud storage, identity, HR, ERP, and reporting integrations |
 | Production readiness | Local development only | Testing, deployment, backups, observability, recovery, and operational support |
 
@@ -1269,17 +1438,19 @@ Completed foundation:
 5. Periodic Reviews
 6. Local PDF/image storage
 7. Level 4 forms and completed quality records
+8. Platform Admin tenant management through backend APIs
+9. Release notifications and training tasks on publication
+10. Application-wide audit log
 
 Next priorities:
 
-1. Connect Platform Admin tenant actions to backend APIs and Prisma
-2. Add richer document and record attachment browsing
-3. Add email notifications and training task generation
-4. Add application-wide audit logs and read acknowledgements
-5. Add MFA, session management, token revocation, and granular permissions
-6. Add cloud object storage, malware scanning, retention, and backups
-7. Implement audit management, findings, and CAPA
-8. Add automated integration/security tests and production deployment
+1. Complete the document workflow: Reviewed By sign-off, editing drafts and returned documents, and form revision approval
+2. Add invitations with email delivery and account activation
+3. Add richer document and record attachment browsing, and read acknowledgements
+4. Add MFA, session management, token revocation, and granular permissions
+5. Add cloud object storage, malware scanning, retention, and backups
+6. Implement audit management, findings, and CAPA
+7. Add automated integration/security tests and production deployment
 
 This roadmap keeps the first release focused on the document-control foundation while leaving room to grow into a broader ERP and QMS platform.
 
@@ -1293,11 +1464,13 @@ Follow the steps below to set up the local development environment for the ERP p
 
 ## Platform Admin Page
 
-The Platform Admin is the product owner and manages all client tenants from a platform-level console. The initial prototype uses the hardcoded identity:
+The Platform Admin is the product owner and manages all client tenants from a platform-level console. Platform Admin access comes from the `isPlatformAdmin` flag on the user account; the seeded Platform Admin is:
 
 ```text
 hamzakhannaghar1998@gmail.com
 ```
+
+(The page header still displays this address as a fixed label rather than the signed-in account.)
 
 The page is available at:
 
@@ -1308,26 +1481,22 @@ http://localhost:3001/platform-admin
 ### Platform Admin capabilities
 
 - View all client companies in the platform
-- Review tenant subdomains, status, user counts, and recent activity
+- Review tenant subdomains, status, and user counts
 - Search and filter tenants
-- Assign or replace a Tenant Admin using an email address
-- Suspend or activate a tenant in the prototype UI
-- Review platform activity and access boundaries
+- Create a client tenant
+- Assign or replace a Tenant Admin using an email address. The new Tenant Admin replaces any previous one for that tenant. A new account is created as `INVITED`; an existing account keeps its status.
+- Suspend or activate a tenant. A suspended tenant's users are signed out on their next request and cannot sign in.
 
-The first prototype includes five client tenants:
+Tenants are stored in the database. The local seed creates one tenant, Acme Manufacturing; further tenants are added from this page.
 
-- Acme Manufacturing
-- Northstar Healthcare
-- Meridian Logistics
-- Vertex Technologies
-- BluePeak Consulting
+Tenant Admin assignment and tenant status changes are recorded in the audit log under the affected tenant. Invitation emails are not sent yet, and an invited account has no password, so a newly invited Tenant Admin cannot sign in until an activation flow is built.
 
 ### Role boundary
 
 - Platform Admin: manages all tenants and platform-level operations
 - Tenant Admin: manages users, roles, and permissions inside one company only
 
-The Platform Admin page now loads persisted tenant data and sends tenant-management actions through secured NestJS APIs. Platform Admin authentication uses a separate JWT login endpoint. Platform activity history and audit logs remain future work.
+The Platform Admin page loads persisted tenant data and sends tenant-management actions through secured NestJS APIs. Platform Admin authentication uses a separate JWT login endpoint. A dedicated platform activity view remains future work; platform-wide audit entries are visible at `/audit-logs` when signed in as Platform Admin.
 
 Platform Admin API routes:
 
@@ -1406,22 +1575,24 @@ frontend/src/app/tenant-admin/page.tsx
 
 Capabilities:
 
-- Add new members to the company by email address
-- Assign roles to members (Tenant Admin, Document Owner, Reviewer, Approver)
+- Add new members to the company by email address, with a role, designation, and optional department
+- Assign roles to members (Tenant Admin, Document Owner, Reviewer, Approver). The **Tenant Admin** role grants access to this page; the other roles are labels for now.
 - Assign an organizational designation to each member
 - View all members in the company
-- Update member roles inline
-- View member status (active, pending, inactive)
+- Update member roles and designations inline
+- View member status: `active`, `pending` (invited, not yet activated), or `inactive` (removed)
 - View role descriptions and responsibilities
-- Remove members from the company
+- Remove members from the company. Removal suspends the account (it stays listed as inactive) rather than deleting it.
+
+A Tenant Admin cannot remove their own Tenant Admin role or remove themselves. Invitations are recorded in the audit log but no email is sent yet, and invited members cannot sign in until an activation flow exists.
 
 Access the page at:
 
 ```
-http://localhost:3000/tenant-admin
+http://localhost:3001/tenant-admin
+```
 
 The previous `/admin` route redirects to `/tenant-admin` for compatibility.
-```
 
 ### Backend: Member Management API
 
@@ -1437,31 +1608,41 @@ API Routes:
 GET    /tenant-admin/members             - Fetch all members for tenant
 GET    /tenant-admin/members/:id         - Fetch a single member
 POST   /tenant-admin/members             - Add a new member
-PUT    /tenant-admin/members/:id         - Update member role/department
-DELETE /tenant-admin/members/:id         - Remove a member
+PUT    /tenant-admin/members/:id         - Update member role, designation, or department
+DELETE /tenant-admin/members/:id         - Remove (suspend) a member
 ```
 
-Example requests:
+These routes require a Tenant Admin token. `email`, `role`, and `designation` are required when adding a member; member IDs are UUIDs.
+
+Example requests (backend on port 3000):
 
 ```bash
+# Sign in as the seeded Tenant Admin and keep the token
+TOKEN=$(curl -s -X POST http://localhost:3000/auth/tenant/login \
+  -H "Content-Type: application/json" \
+  -d '{"subdomain": "acme", "email": "tenant.admin@acme.com", "password": "ChangeMe123!"}' \
+  | node -e 'process.stdin.on("data", d => console.log(JSON.parse(d).accessToken))')
+
 # Add a new member
 curl -X POST http://localhost:3000/tenant-admin/members \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "email": "user@company.com",
     "role": "Document Owner",
+    "designation": "Departmental Manager",
     "department": "Quality"
   }'
 
-# Update a member's role
-curl -X PUT http://localhost:3000/tenant-admin/members/1 \
+# Update a member's role (use an ID returned by the list call)
+curl -X PUT http://localhost:3000/tenant-admin/members/<member-id> \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{
-    "role": "Approver"
-  }'
+  -d '{"role": "Approver"}'
 
 # Fetch all members
-curl http://localhost:3000/tenant-admin/members
+curl http://localhost:3000/tenant-admin/members \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ### Tenant Admin Permissions
@@ -1536,9 +1717,9 @@ as current version        and workflow restarts
 ### Implementation Notes
 
 - Tenant Admin members and document workflows use tenant-scoped Prisma persistence
-- Protected routes derive tenant context and approval identity from JWT claims
-- Email invitations are logged but not yet sent (TODO: implement email service)
-- Platform Admin tenant actions still use prototype data and need backend APIs
+- Protected routes derive tenant context and approval identity from JWT claims, and re-check account and tenant status on every request
+- Email invitations are recorded in the audit log but not yet sent (TODO: implement email service and account activation)
+- Platform Admin tenant actions use persisted data through the secured `/platform-admin/tenants` APIs
 
 ### Frontend Integration
 
@@ -1549,8 +1730,9 @@ The frontend admin page is now connected to the backend API routes.
 1. The Tenant Admin page (`frontend/src/app/tenant-admin/page.tsx`) is a client component that uses React hooks
 2. On page load, it fetches all members from `GET /tenant-admin/members`
 3. Form submission sends a `POST /tenant-admin/members` request to add a new member
-4. Role dropdown changes trigger `PUT /tenant-admin/members/:id` to update the role
-5. Delete button calls `DELETE /tenant-admin/members/:id` to remove a member
+4. Role and designation dropdown changes trigger `PUT /tenant-admin/members/:id`
+5. Delete button calls `DELETE /tenant-admin/members/:id`, which suspends the member; the row stays listed as inactive
+6. Every request sends the token saved at sign-in (`erp_access_token` in local storage)
 
 **API client:**
 
@@ -1576,7 +1758,7 @@ The API URL is configured in:
 frontend/.env.local
 ```
 
-Default:
+Default (the backend API, which listens on port 3000):
 
 ```
 NEXT_PUBLIC_API_URL=http://localhost:3000
@@ -1584,60 +1766,79 @@ NEXT_PUBLIC_API_URL=http://localhost:3000
 
 ### Running the full stack locally
 
-To run both the backend and frontend together:
+The backend API runs on port **3000** and the frontend on port **3001**. Next.js also defaults to port 3000, so start the frontend with `-p 3001`.
+
+Backend environment variables:
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Yes | PostgreSQL connection string, e.g. `postgresql://postgres:<your-db-password>@localhost:5432/erp` |
+| `JWT_SECRET` | Outside local development | Secret used to sign login tokens. Falls back to a development-only value if unset. |
+| `PORT` | No | Backend port (default `3000`) |
+| `SEED_PASSWORD` | No | Password for seeded accounts (default `ChangeMe123!`) |
+
+The Prisma CLI commands (`prisma generate`, `prisma migrate`) read `DATABASE_URL` from `backend/.env` if present (it is git-ignored). The running backend and the seed script do not load that file, so set the variables in the terminal that starts them.
+
+First-time setup (macOS / Linux):
+
+```bash
+cd backend
+npm install
+npx prisma generate
+npx prisma migrate deploy
+npm run db:seed
+cd ../frontend
+npm install
+```
 
 **Terminal 1: Start the backend**
+
+Windows (PowerShell):
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 $env:Path = 'C:\Program Files\nodejs;' + $env:Path
 cd 'C:/Users/User/ERP/backend'
-$env:DATABASE_URL='postgresql://postgres:Haroon@123@localhost:5432/erp'
+$env:DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp'
 npm run start
 ```
 
+macOS / Linux:
+
+```bash
+cd backend
+DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp' npm run start
+```
+
 **Terminal 2: Start the frontend**
+
+Windows (PowerShell):
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 $env:Path = 'C:\Program Files\nodejs;' + $env:Path
 cd 'C:/Users/User/ERP/frontend'
-npm run dev
+npm run dev -- -p 3001
 ```
 
-Then open:
+macOS / Linux:
+
+```bash
+cd frontend
+npm run dev -- -p 3001
+```
+
+Then sign in at `http://localhost:3001/login` (subdomain `acme`, `tenant.admin@acme.com`) and open:
 
 ```
-http://localhost:3001/admin
+http://localhost:3001/tenant-admin
 ```
 
 The admin dashboard will now fetch and manage members through the live backend API.
 
 ### Testing the API
 
-You can test the API directly with curl:
-
-```bash
-# Fetch all members
-curl http://localhost:3000/tenant-admin/members
-
-# Add a new member
-curl -X POST http://localhost:3000/tenant-admin/members \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "newuser@company.com",
-    "role": "Document Owner",
-    "department": "Quality"
-  }'
-
-# Update a member's role
-curl -X PUT http://localhost:3000/tenant-admin/members/1 \
-  -H "Content-Type: application/json" \
-  -d '{"role": "Approver"}'
-
-# Remove a member
-curl -X DELETE http://localhost:3000/tenant-admin/members/1
-```
+See the authenticated curl examples under **Backend: Member Management API** above. Every route except `GET /`, `POST /auth/tenant/login`, and `POST /auth/platform/login` requires an `Authorization: Bearer <token>` header.
 
 ---
 
@@ -1728,6 +1929,21 @@ Expected:
 ```
 
 This confirms that PostgreSQL is accepting connections on port `5432`.
+
+---
+
+## 16. PostgreSQL on macOS
+
+Steps 11–15 are for Windows. On macOS, install and start PostgreSQL with Homebrew, then create the `erp` database:
+
+```bash
+brew install postgresql@18
+brew services start postgresql@18
+createdb erp
+pg_isready
+```
+
+Homebrew's PostgreSQL uses your macOS username as the default database user, so the connection string is typically `postgresql://<your-mac-username>@localhost:5432/erp`. Then follow **Running the full stack locally** above.
 
 ---
 
@@ -1889,7 +2105,7 @@ Command used:
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 $env:Path = 'C:\Program Files\nodejs;' + $env:Path
 cd 'C:/Users/User/ERP/backend'
-$env:DATABASE_URL='postgresql://postgres:Haroon@123@localhost:5432/erp'
+$env:DATABASE_URL='postgresql://postgres:<your-db-password>@localhost:5432/erp'
 npm run start
 ```
 

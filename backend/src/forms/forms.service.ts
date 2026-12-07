@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { FormFieldType, FormVersionStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -93,8 +93,11 @@ export class FormsService {
   }
 
   async createTemplate(dto: CreateFormTemplateDto, actor: AuthenticatedUser) {
-    if (!actor.tenantId) throw new BadRequestException('A tenant user is required');
+    if (!actor.tenantId) throw new ForbiddenException('Form templates belong to a tenant; sign in as a tenant user');
     if (!dto.fields?.length) throw new BadRequestException('At least one form field is required');
+    const fieldKeys = dto.fields.map((field) => field.fieldKey);
+    const duplicateKey = fieldKeys.find((key, index) => fieldKeys.indexOf(key) !== index);
+    if (duplicateKey) throw new BadRequestException(`Field key "${duplicateKey}" is used more than once`);
     if (dto.documentId) {
       const document = await this.prisma.document.findFirst({
         where: { id: dto.documentId, tenantId: actor.tenantId },
@@ -142,10 +145,10 @@ export class FormsService {
   }
 
   async createRecord(dto: CreateQualityRecordDto, actor: AuthenticatedUser) {
-    if (!actor.tenantId) throw new BadRequestException('A tenant user is required');
+    if (!actor.tenantId) throw new ForbiddenException('Quality records belong to a tenant; sign in as a tenant user');
     const template = await this.getTemplate(dto.templateId, actor);
     if (!template.currentVersionId) {
-      throw new BadRequestException('No form version is available for this template');
+      throw new ConflictException('No form version is available for this template');
     }
     if (dto.documentId) {
       const document = await this.prisma.document.findFirst({ where: { id: dto.documentId, tenantId: actor.tenantId } });
@@ -155,8 +158,16 @@ export class FormsService {
       const version = await this.prisma.documentVersion.findFirst({ where: { id: dto.versionId, document: { tenantId: actor.tenantId } } });
       if (!version || (dto.documentId && version.documentId !== dto.documentId)) throw new NotFoundException('Record version is not valid for this tenant or document');
     }
-    const missing = template.fields.filter((field) => field.required && (dto.values[field.fieldKey] === undefined || dto.values[field.fieldKey] === ''));
+    const values = dto.values ?? {};
+    const missing = template.fields.filter((field) => field.required && (values[field.fieldKey] === undefined || values[field.fieldKey] === ''));
     if (missing.length) throw new BadRequestException(`Required fields missing: ${missing.map((field) => field.label).join(', ')}`);
+    const invalidChoice = template.fields.find((field) => {
+      const value = values[field.fieldKey];
+      if (field.type !== FormFieldType.SELECT || value === undefined || value === '') return false;
+      const options = Array.isArray(field.optionsJson) ? field.optionsJson.map(String) : [];
+      return typeof value !== 'string' || !options.includes(value);
+    });
+    if (invalidChoice) throw new BadRequestException(`"${invalidChoice.label}" must be one of the listed options`);
 
     return this.prisma.qualityRecord.create({
       data: {
@@ -166,7 +177,7 @@ export class FormsService {
         documentId: dto.documentId,
         versionId: dto.versionId,
         completedById: actor.sub,
-        values: dto.values as Prisma.InputJsonObject,
+        values: values as Prisma.InputJsonObject,
       },
       include: { template: true, formVersion: true, completedBy: true },
     });
