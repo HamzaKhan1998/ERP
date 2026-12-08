@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import styles from './page.module.css';
 import { apiGet } from './lib/api';
+import type { MyQualityWork } from './quality/quality-client';
 import { SessionUser, fetchCurrentUser, tokenClaims, useIsClient, useStoredToken } from './lib/session';
 
 // ---- Data shapes (only the fields this page reads) ----
@@ -115,6 +116,7 @@ interface TenantData {
   training: Section<TrainingTask[]>;
   documents: Section<DocumentSummary[]>;
   activity: Section<AuditEntry[]>;
+  quality: Section<MyQualityWork>;
 }
 
 interface PlatformData {
@@ -161,11 +163,13 @@ function Dashboard({ token }: { token: string }) {
         apiGet<DocumentSummary[]>('/documents'),
         apiGet<AuditEntry[]>('/audit-logs'),
         apiGet<FormApproval[]>('/forms/approvals'),
-      ]).then(([approvals, reviews, changes, notifications, training, documents, activity, formApprovals]) => {
+        apiGet<MyQualityWork>('/quality/my-work'),
+      ]).then(([approvals, reviews, changes, notifications, training, documents, activity, formApprovals, quality]) => {
         if (cancelled) return;
         setTenantData({
           approvals: settle(approvals), formApprovals: settle(formApprovals), reviews: settle(reviews), changes: settle(changes),
           notifications: settle(notifications), training: settle(training), documents: settle(documents), activity: settle(activity),
+          quality: settle(quality),
         });
       });
     }
@@ -315,7 +319,7 @@ function preparesDocument(user: SessionUser, document: DocumentSummary) {
 
 function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null }) {
   const sections: TenantData = data ?? {
-    approvals: LOADING, formApprovals: LOADING, reviews: LOADING, changes: LOADING, notifications: LOADING, training: LOADING, documents: LOADING, activity: LOADING,
+    approvals: LOADING, formApprovals: LOADING, reviews: LOADING, changes: LOADING, notifications: LOADING, training: LOADING, documents: LOADING, activity: LOADING, quality: LOADING,
   };
   const canReviewPeriodically = user.isTenantAdmin || isReviewerDesignation(user.designation);
   const reviewsChangeRequests = isReviewerDesignation(user.designation);
@@ -327,8 +331,45 @@ function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null
   const reviews = dataOf(sections.reviews);
   const changes = dataOf(sections.changes);
   const documents = dataOf(sections.documents);
+  const quality = sections.quality.state === 'ready' ? sections.quality.data : null;
+  const past = (value: string) => new Date(value) < new Date(new Date().toDateString());
 
   const attention: AttentionItem[] = [
+    ...(quality?.toVerify ?? []).map((capa) => ({
+      key: `capa-verify-${capa.id}`,
+      label: `Verify ${capa.reference} · ${capa.finding.title}`,
+      detail: `All actions for ${capa.finding.reference} are complete; check they were effective`,
+      href: `/capa/${capa.findingId}`,
+      urgent: true,
+    })),
+    ...(quality?.actions ?? []).map((action) => ({
+      key: `capa-action-${action.id}`,
+      label: `CAPA action: ${action.description}`,
+      detail: `${action.capa.reference} · ${past(action.dueDate) ? 'overdue since' : 'due'} ${shortDate(action.dueDate)}`,
+      href: `/capa/${action.capa.findingId}`,
+      urgent: past(action.dueDate),
+    })),
+    ...(quality?.owned ?? []).map((capa) => ({
+      key: `capa-owned-${capa.id}`,
+      label: `${capa.reference} · ${capa.finding.title}`,
+      detail: `You own this CAPA; ${past(capa.dueDate) ? 'overdue since' : 'due'} ${shortDate(capa.dueDate)}`,
+      href: `/capa/${capa.findingId}`,
+      urgent: past(capa.dueDate),
+    })),
+    ...(quality?.awaitingDecision ?? []).map((finding) => ({
+      key: `finding-${finding.id}`,
+      label: `Decide on ${finding.reference} · ${finding.title}`,
+      detail: `Raised ${timeAgo(finding.raisedAt)}; open a CAPA or close it`,
+      href: `/capa/${finding.id}`,
+      urgent: finding.severity === 'MAJOR',
+    })),
+    ...(quality?.audits ?? []).map((audit) => ({
+      key: `audit-${audit.id}`,
+      label: `${audit.status === 'IN_PROGRESS' ? 'Audit in progress' : 'Upcoming audit'}: ${audit.reference} · ${audit.title}`,
+      detail: audit.status === 'IN_PROGRESS' ? 'Record checklist results and raise findings' : `${audit.leadAuditorId === user.id ? 'You lead it' : 'You are on the team'}; planned ${shortDate(audit.plannedStart)}`,
+      href: `/audits/${audit.id}`,
+      urgent: audit.status === 'PLANNED' && past(audit.plannedStart),
+    })),
     ...approvals.map((item) => ({
       key: `approval-${item.id}`,
       label: `${item.type === 'REVIEWED_BY' ? 'Review' : 'Approve'} ${item.version.document.controlNumber} · ${item.version.document.title}`,
@@ -382,7 +423,7 @@ function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null
       href: '/workspace',
     })),
   ];
-  const attentionSources = [sections.approvals, sections.formApprovals, sections.training, sections.reviews, sections.changes, sections.documents];
+  const attentionSources = [sections.approvals, sections.formApprovals, sections.training, sections.reviews, sections.changes, sections.documents, sections.quality];
   const attentionLoading = [sections.approvals, sections.training].some((section) => section.state === 'loading');
   const attentionFailed = attentionSources.some((section) => section.state === 'error');
 
@@ -390,6 +431,7 @@ function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null
     { href: '/documents/procedures/new', label: 'New procedure' },
     { href: '/documents/change-requests/new', label: 'Raise change request' },
     { href: '/forms', label: 'Complete a form' },
+    { href: '/capa?report=1', label: 'Report a problem' },
     ...(user.isTenantAdmin ? [{ href: '/tenant-admin', label: 'Manage members' }] : []),
   ];
 
