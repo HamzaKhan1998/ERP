@@ -1243,6 +1243,8 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 
 ## Future Product Direction and Competitive Readiness
 
+> The current gap analysis and build plan against the QMS market, ISO 9001:2026, and API Spec Q1 10th edition is in [docs/PRD.md](docs/PRD.md). It sets the build order (Phase 0 to Phase 3) that supersedes the **Recommended Next Build Sequence** below.
+
 The long-term goal is to build a practical, multi-tenant Quality Management System and ERP platform for small and mid-sized organizations working with ISO and API standards. The product should prioritize clear workflows, tenant isolation, controlled documentation, and evidence of implementation rather than attempting to match large enterprise platforms feature-for-feature from the beginning.
 
 ### Market Reference Systems
