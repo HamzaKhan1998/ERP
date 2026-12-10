@@ -280,6 +280,65 @@ Each gate is checked before the next phase starts: Phase 1 ends with a mock audi
 | 2 · Competitive | Dashboards and exports → global search → e-signatures and field-level audit trail → MFA and single sign-on → CAPA and audit improvements → document and form improvements → billing | 10 |
 | 3 · Differentiate | Material traceability → inspections and SPC → design control → portals → integrations → AI assistance | Ongoing |
 
+## Forms and templates
+
+API publishes no blank operational forms; each company writes its own. API's free audit tools, led by the FM-198 audit report form, give the clause map for a starter library of about 15 Level 4 forms and an API Q1 internal-audit checklist that Quality ERP should ship.
+
+### What API publishes for free
+
+All from the [Monogram/APIQR resources page](https://www.api.org/products-and-services/api-monogram-and-apiqr/resources); the standards themselves are paid (API Spec Q1 is $140 as a PDF on [Techstreet](https://www.techstreet.com/api/products/1531685)).
+
+| Document | What it is | Use in Quality ERP |
+| --- | --- | --- |
+| FM-186 API Spec Q1 10th Edition Conformity Matrix (Excel) | Q1 requirements mapped for conformity checks | Clause list for the clause-coverage grid and compliance register |
+| FM-190 API Spec Q2 3rd Edition Conformity Matrix (Excel) | Same for service companies | Clause list for Q2 customers |
+| FM-198 Q1/ISO 9001 Audit Report Form | API's own audit report; its footnote forbids the API logo when an organization uses it internally | Layout for the internal-audit checklist and report |
+| FM-198 Q2/ISO 9001 Audit Report Form | Same for API Spec Q2 | Q2 audit checklist |
+| FM-112 Audit Response Instructions | How to respond to audit nonconformities | Guidance text in the finding and CAPA pages |
+| WI-2016, WI-2021, WI-2022, WI-2025 | Guides for auditing welding, liquid penetrant, magnetic particle, and ultrasonic testing | Special-process audit checklists |
+
+### Structure of the FM-198 Q1 audit report form
+
+[FM-198](https://www.api.org:443/-/media/Files/Certification/Monogram-APIQR/0_API-Monogram-APIQR/Resources/API_FM-198_Q1_ISO%209001_Audit%20Report%20Form_20231123.pdf) is 18 pages, for API Spec Q1 10th edition with optional ISO 9001:2015 criteria.
+
+- **Clauses audited:** 4.1–4.5 (QMS, management responsibility, competence, documentation, records); 5.1 contract review, 5.2 planning, 5.3 risk management, 5.4 design, 5.5 purchasing, 5.6 control of product realization, 5.7 product release, 5.8 TMMDE (test, measuring, and monitoring equipment), 5.9 nonconforming product, 5.10 management of change; 6.1–6.5 (customer satisfaction, internal audit, data analysis, improvement, management review).
+- **Columns:** Requirement · Objective Evidence/Comments · Finding #.
+- **Closing pages:** findings summary (major systemic, minor isolated), audit time table, auditor conclusion with signature blocks, opening and closing meeting attendance sheet.
+
+This matches the audit module's checklist (question, result, notes, finding) closely; the extras to add are the time table, the attendance sheet, and the major/minor summary.
+
+### Rules for using outside templates
+
+- Ship clause numbers with short questions written in our own words; never copy API or ISO requirement text, which is copyrighted (the API site carries “© Copyright 2026 API. All Rights Reserved.”). Each customer can paste wording from their own licensed copy.
+- Do not bundle commercial ISO template kits: they are typically licensed to one company and must be bought again per client ([example licence](https://iso-9001-checklist.co.uk/faqs/license-and-updates.htm)).
+- Check the terms of free kits such as Oxebridge before reusing anything; its reference version dates from June 2020 ([comparison](https://iso-9001-checklist.co.uk/quality-manual-template.htm)).
+
+### The procedure template already in the repo
+
+`Template # 01.docx` is a Level 2 procedure template, not a fill-in form: a header (title, MSP # XX, Rev. XX, Page X of Y), a sign-off block (Prepared By, Reviewed By, Approved By, Rev. Date, Process Owner), revision history, seven sections (Purpose to Compliance Note), and registers for records (FR # XX), related documents (MSP # XX), and standards clauses. The app already models this structure. Its default compliance register cites API Spec Q2 2nd Edition and ISO 9001:2015; update the defaults to Q2 3rd Edition, Q1 10th Edition, and ISO 9001:2026.
+
+### Starter form library
+
+Ship these as approved Level 4 templates each company can copy and adapt, numbered FR-xx to match the procedure template's records register and tagged with the Q1 clause they evidence.
+
+| Q1 clause | Form | Phase |
+| --- | --- | --- |
+| 4.3 | Training record; competency matrix | 1 |
+| 4.4 / 4.5 | Document master list; record retention matrix | 0 |
+| 5.1 | Contract review record | 1 |
+| 5.3 | Risk assessment; contingency plan | 1 |
+| 5.4 | Design review record | 3 |
+| 5.5 | Supplier evaluation; approved supplier list; receiving inspection with material test report check | 1 |
+| 5.7 | Final inspection and product release | 1 |
+| 5.8 | Equipment register; calibration record | 1 |
+| 5.9 | Nonconforming product report with disposition | 1 |
+| 5.10 | Management of change form | 1 |
+| 6.2 | Customer feedback log; internal audit plan, checklist, and report | 0 |
+| 6.4 | Corrective action request | 0 |
+| 6.5 | Management review agenda and minutes | 1 |
+
+Where Phase 1 builds a dedicated module (risk, MOC, suppliers, calibration, competence, management review), the form is the interim version and its fields seed that module. Alongside the library, ship a ready-made “API Q1 10th edition internal audit” checklist in the audit module, laid out like FM-198, in Phase 0.
+
 ## Sources
 
 Ratings, prices, and implementation times are as shown on these pages in December 2026; vendor prices are third-party estimates unless marked.
