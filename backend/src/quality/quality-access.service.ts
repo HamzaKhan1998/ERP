@@ -1,7 +1,7 @@
 import { BadRequestException, CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { AuthenticatedRequest, AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedRequest, AuthenticatedUser } from '../auth/guards/session-auth.guard.js';
 
 /** Fields of a person included in audit, finding, and CAPA responses. */
 export const personSelect = { id: true, name: true, email: true, designation: true } as const;

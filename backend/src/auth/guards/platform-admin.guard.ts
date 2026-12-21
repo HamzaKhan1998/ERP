@@ -4,7 +4,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { AuthenticatedRequest } from './jwt-auth.guard.js';
+import { AuthenticatedRequest } from './session-auth.guard.js';
 
 @Injectable()
 export class PlatformAdminGuard implements CanActivate {

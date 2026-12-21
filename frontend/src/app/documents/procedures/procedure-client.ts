@@ -49,12 +49,10 @@ export async function submitProcedure(documentId: string) {
 }
 
 export async function uploadProcedureFile(documentId: string, versionId: string, file: File) {
-  const token = window.localStorage.getItem('erp_access_token');
   const form = new FormData();
   form.append('file', file);
   const response = await fetch(`${API_BASE_URL}/files/documents/${documentId}?versionId=${versionId}`, {
     method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
   });
   const body = await response.json().catch(() => ({}));
@@ -63,12 +61,10 @@ export async function uploadProcedureFile(documentId: string, versionId: string,
 }
 
 async function request(path: string, options: RequestInit) {
-  const token = window.localStorage.getItem('erp_access_token');
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   });

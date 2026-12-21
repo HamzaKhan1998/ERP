@@ -113,7 +113,6 @@ jobs:
         run: |
           {
             echo "DATABASE_URL=$DATABASE_URL"
-            echo "JWT_SECRET=$(openssl rand -base64 48)"
           } > .env
       - name: Create the database and seed it
         working-directory: backend

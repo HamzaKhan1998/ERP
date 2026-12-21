@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/session-auth.guard.js';
 import {
   CreateFormTemplateDto,
   CreateQualityRecordDto,
@@ -11,7 +11,7 @@ import {
 import { FormsService } from './forms.service.js';
 
 @Controller('forms')
-@UseGuards(JwtAuthGuard)
+@UseGuards(SessionAuthGuard)
 export class FormsController {
   constructor(private readonly formsService: FormsService) {}
 

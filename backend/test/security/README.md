@@ -1,7 +1,8 @@
 # Security tests
 
-112 checks against a running backend and frontend: sign-in throttling and lockout, constant-time
-login, sign-in audit events, company isolation on every endpoint, role checks, token tampering,
+132 checks against a running backend and frontend: sign-in throttling and lockout, constant-time
+login, sign-in audit events, session cookies (HttpOnly, CSRF, expiry, sign-out, nonce-based CSP),
+company isolation on every endpoint, role checks,
 CORS, security headers, injection, file upload and download handling, access to the audit log,
 case-insensitive emails, the forced password change and sign-out of other sessions, and a scan of
 every read endpoint for secrets, storage paths, and whole user rows.
@@ -21,3 +22,7 @@ every read endpoint for secrets, storage paths, and whole user rows.
 Restart the backend before re-running: failed sign-in counts for addresses are kept in memory.
 
 The same suite runs on every pull request in GitHub Actions (`.github/workflows/ci.yml`).
+
+Sessions are carried between requests as `"<session cookie>|<CSRF token>"`: the cookie from the
+sign-in response's `Set-Cookie` header goes in a `Cookie` header, and the CSRF token from its body in
+`X-CSRF-Token`, as the browser app does.

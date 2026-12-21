@@ -6,7 +6,19 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ## Current Implementation Status
 
-### Latest changes: security fixes, batch 2 (part 1)
+### Latest changes: sign-in sessions in secure cookies (SEC-06)
+
+Logins no longer use a token that page scripts can read:
+
+- **HttpOnly session cookie.** Signing in creates a session on the server and sets a cookie (`erp_session`, or `__Host-erp_session` over HTTPS) that is `HttpOnly`, `SameSite=Strict`, and `Secure` in production. Page scripts cannot read it, so an injected script cannot steal a login. Only a SHA-256 hash of the cookie value is stored, in the new `Session` table. The old `erp_access_token` in local storage is removed automatically.
+- **Real sign-out.** **Sign out** ends the session on the server, so a copied cookie stops working. **Sign out everywhere** (on the Password page) ends every session of the account. Changing a password also ends every session and starts a new one for the current browser. Sessions end 8 hours after sign-in or after 2 hours without activity. Sign-outs are recorded in the audit log.
+- **CSRF protection.** Every request that changes data must send the session's CSRF token in an `X-CSRF-Token` header; the app does this automatically, and other websites cannot (CORS allows only `CORS_ORIGINS`).
+- **Stricter Content-Security-Policy.** Each page gets a fresh nonce from `frontend/src/proxy.ts`, and only scripts carrying it run (`'strict-dynamic'`, no `'unsafe-inline'` for scripts). Pages are therefore rendered per request.
+- **`JWT_SECRET` is no longer used** and can be removed from `backend/.env`; `@nestjs/jwt` is removed.
+- **Hosting requirement:** the frontend and the API must share a registrable domain (for example `app.example.com` and `api.example.com`), or the browser will not send the session cookie. Over plain HTTP outside `localhost`, set neither `NODE_ENV=production` nor `COOKIE_SECURE=true`, or the browser drops the cookie.
+- `backend/test/security/` now holds 132 checks.
+
+### Earlier changes: security fixes, batch 2 (part 1)
 
 Four more findings from the [security and OWASP audit](docs/SECURITY_AUDIT.md) are fixed:
 
@@ -149,6 +161,7 @@ New form templates are created at revision 1 in `DRAFT` and become `CURRENT` whe
 - `backend/prisma/migrations/20261208100000_add_audits_findings_capa/migration.sql` (adds `Audit`, `AuditTeamMember`, `AuditChecklistItem`, `Finding`, `Capa`, `CapaAction`, `FileAsset.findingId`, and the `QUALITY_AUDIT` and `CAPA` notification types)
 - `backend/prisma/migrations/20261221100000_add_login_lockout/migration.sql` (adds `User.failedLoginCount` and `User.lockedUntil` for sign-in lockout)
 - `backend/prisma/migrations/20261221140000_lowercase_emails_password_change/migration.sql` (lowers existing email addresses and refuses mixed case; adds `User.mustChangePassword` and `User.passwordChangedAt`)
+- `backend/prisma/migrations/20261221160000_add_sessions/migration.sql` (adds the `Session` table for server-side sign-in sessions)
 
 The form-versioning migration is intentionally idempotent to safely recover from partial prior migration attempts. Apply pending migrations to a local database with:
 
@@ -276,7 +289,7 @@ frontend/src/app/
 
 backend/src/
 ├── audit-log/                    Audit history API
-├── auth/                         JWT login, current user (/auth/me), password change and rules, authorization guards
+├── auth/                         Sign-in sessions (cookie, CSRF), current user (/auth/me), sign-out, password change, guards
 ├── common/                       Error filter that maps database errors to 400/404/409; email normalisation
 ├── directory/                    People directory for pickers (/directory/people)
 ├── documents/                    Documents, approvals, changes, and reviews
@@ -975,18 +988,20 @@ The home page is built from the existing APIs and adapts to the role:
 
 Each section loads independently, so if one API fails the rest of the page still works and that section says it could not be loaded.
 
-The session token is kept in the browser's local storage (`erp_access_token`). Signing out removes it.
+Signing in sets an HttpOnly session cookie that page scripts cannot read. The browser keeps only the signed-in user's profile and the session's CSRF token in local storage (`erp_session_user`, `erp_csrf_token`). **Sign out** ends the session on the server.
 
 The backend authentication endpoints are:
 
 ```text
 POST /auth/tenant/login
 POST /auth/platform/login
-GET  /auth/me
-POST /auth/change-password   { currentPassword, newPassword } -> new token
+GET  /auth/me                 profile and the session's CSRF token
+POST /auth/change-password   { currentPassword, newPassword } -> ends every session, starts a new one
+POST /auth/logout            ends this session
+POST /auth/logout-all        ends every session of the account
 ```
 
-Successful requests return a signed JWT with a distinct scope: `TENANT_USER` or `PLATFORM_ADMIN`. Local development accounts can be created with the command below. The seed script reads `DATABASE_URL` and `SEED_PASSWORD` from `backend/.env`; a value set in the terminal takes precedence.
+Successful sign-ins set the session cookie and return `{ csrfToken, user }`, with a distinct scope: `TENANT_USER` or `PLATFORM_ADMIN`. Local development accounts can be created with the command below. The seed script reads `DATABASE_URL` and `SEED_PASSWORD` from `backend/.env`; a value set in the terminal takes precedence.
 
 ```bash
 cd backend
@@ -1002,20 +1017,21 @@ The seed creates the tenant **Acme Manufacturing** (subdomain `acme`) and these 
 
 Each seeded account must choose its own password the first time it signs in. Running the seed again resets every seeded account to `SEED_PASSWORD` and asks for a new password again. On a throwaway database used only for the automated tests, set `SEED_SKIP_PASSWORD_CHANGE=true` to skip this.
 
-The seeded accounts are for local development only; never seed a production database. Production work still requires MFA, session management, secure secrets, refresh-token/revocation handling, and broader authorization coverage.
+The seeded accounts are for local development only; never seed a production database. Production work still requires MFA and broader authorization coverage.
 
 ### Protected API Access
 
-The backend now verifies Bearer JWTs on protected routes:
+The backend checks the session cookie on protected routes (`SessionAuthGuard`):
 
-- Tenant Admin member routes require a valid `TENANT_USER` token with `isTenantAdmin: true` and a tenant ID.
-- Document and approval routes require a valid JWT.
+- Tenant Admin member routes require a live `TENANT_USER` session of an account with `isTenantAdmin: true` and a tenant.
+- Document and approval routes require a live session.
 - Approval queue and decision identity are derived from the authenticated user rather than a request-supplied email.
-- Tenant Admin member routes derive the tenant ID from the authenticated JWT rather than using a hardcoded tenant.
-- Platform Admin tenant routes require a valid `PLATFORM_ADMIN` token.
-- Every authenticated request re-checks the database: the user must still be `ACTIVE`, a tenant user's tenant must not be `SUSPENDED`, and Tenant Admin and Platform Admin rights are read from the current account rather than from the token. Suspensions and role changes therefore take effect immediately.
+- Tenant Admin member routes derive the tenant ID from the signed-in account rather than using a hardcoded tenant.
+- Platform Admin tenant routes require a `PLATFORM_ADMIN` session.
+- Every authenticated request re-checks the database: the user must still be `ACTIVE`, a tenant user's tenant must not be `SUSPENDED`, and Tenant Admin and Platform Admin rights are read from the current account. Suspensions and role changes therefore take effect immediately.
+- Requests that change data (POST, PUT, PATCH, DELETE) must carry the session's CSRF token in `X-CSRF-Token`; otherwise they get 403 `CSRF_TOKEN_INVALID`.
 
-Tokens expire after 8 hours. They are signed with the `JWT_SECRET` environment variable. With `NODE_ENV=production` the backend will not start unless `JWT_SECRET` is at least 32 characters and is not the development secret. In development, if it is not set, the backend falls back to a development-only secret and logs a warning.
+Sessions end 8 hours after sign-in, after 2 hours without a request, on sign-out, or when the password changes. The cookie holds 256 random bits; the database stores only their SHA-256 hash.
 
 Smoke-test result:
 
@@ -1024,7 +1040,7 @@ Unauthenticated /tenant-admin/members: 401
 Authenticated Tenant Admin /tenant-admin/members: 200
 ```
 
-The remaining security work is to add role-specific document authorization and implement MFA, session management, and token revocation.
+The remaining security work is to add role-specific document authorization and MFA.
 
 ### Error responses
 
@@ -1268,8 +1284,8 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 - Add real email delivery for queued notifications
 - Add department/HR training ownership and training evidence records
 - Add role-specific document permissions beyond approval assignment checks
-- Implement MFA, session management, and token revocation
-- Security audit batch 2, rest (see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)): move sessions to HttpOnly cookies with a nonce-based Content-Security-Policy and a logout endpoint (SEC-06); customer-granted, time-limited Platform Admin support access (SEC-10); alerts on bursts of failed sign-ins (SEC-12); virus scanning and object storage for uploads (SEC-13)
+- Implement MFA
+- Security audit batch 2, rest (see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)): customer-granted, time-limited Platform Admin support access (SEC-10); alerts on bursts of failed sign-ins (SEC-12); virus scanning and object storage for uploads (SEC-13)
 - Account activation for invited members: there is no email delivery or set-your-password link yet, so only seeded accounts can sign in
 - Implement role-based access control (RBAC)
 - Email reminders and escalation for overdue CAPAs and actions (overdue items are highlighted in the app only)
@@ -1550,11 +1566,11 @@ The current product is a well-defined prototype foundation, not yet a production
 |---|---|---|
 | Feature completeness | Early functional vertical slice for document control | Complete document, audit, CAPA, training, records, and notification modules |
 | Compliance maturity | Document hierarchy, approval, change, version, periodic-review, and quality-record rules defined and partially persisted | Immutable audit evidence, retention, traceability, and audit-ready reporting |
-| Security | JWT authentication, protected routes, tenant-scoped access, per-request account and tenant status checks, and local file validation implemented | MFA, session controls, token revocation, cloud file controls, and monitoring |
+| Security | Server-side sessions in HttpOnly cookies with CSRF protection and sign-out, nonce-based CSP, sign-in throttling and lockout, protected routes, tenant-scoped access, per-request account and tenant status checks, CI security tests, and local file validation implemented | MFA, cloud file controls (virus scanning), alerting, and monitoring |
 | Document control | Persisted procedures, versions, approvals, Change Requests, supersession, publication, periodic reviews, and Level 4 templates/records | Full electronic signatures, notifications, archive enforcement, retention, and richer record controls |
 | QMS specialization | Good ISO/API-oriented direction | Clause mapping, standard templates, and industry-specific workflows |
 | Multi-tenancy | Tenant context, scoped member/document queries, and secured Platform Admin tenant APIs implemented | Complete database/file isolation and broader tenant administration policies |
-| User management | JWT login, Tenant Admin persistence, designations, workflow assignments, and Platform Admin tenant assignment implemented | Real invitations, MFA, granular permissions, delegation, and access history |
+| User management | Session login, forced first-sign-in password change, Tenant Admin persistence, designations, workflow assignments, and Platform Admin tenant assignment implemented | Real invitations, MFA, granular permissions, delegation, and access history |
 | Files and evidence | Local PDF/image upload (validated, 10 MB limit), record attachments, metadata, checksum, and tenant-authorized download implemented; no malware scanning yet | Cloud object storage, malware scanning, retention, previews, and production access controls |
 | Integrations | Not implemented | Email, cloud storage, identity, HR, ERP, and reporting integrations |
 | Production readiness | Local development only | Testing, deployment, backups, observability, recovery, and operational support |
@@ -1595,7 +1611,7 @@ Next priorities:
 
 1. Add invitations with email delivery and account activation
 2. Add richer document and record attachment browsing, and read acknowledgements
-3. Add MFA, session management, token revocation, and granular permissions
+3. Add MFA and granular permissions
 4. Add cloud object storage, malware scanning, retention, and backups
 5. Add management review, risk register, and calibration/equipment records
 6. Add automated integration/security tests and production deployment
@@ -1765,15 +1781,16 @@ These routes require a Tenant Admin token. `email`, `role`, and `designation` ar
 Example requests (backend on port 3000):
 
 ```bash
-# Sign in as the seeded Tenant Admin and keep the token
-TOKEN=$(curl -s -X POST http://localhost:3000/auth/tenant/login \
+# Sign in as the seeded Tenant Admin: the session cookie goes into cookies.txt, and the
+# CSRF token (needed for every change) into CSRF
+CSRF=$(curl -s -c cookies.txt -X POST http://localhost:3000/auth/tenant/login \
   -H "Content-Type: application/json" \
   -d '{"subdomain": "acme", "email": "tenant.admin@acme.com", "password": "<your SEED_PASSWORD>"}' \
-  | node -e 'process.stdin.on("data", d => console.log(JSON.parse(d).accessToken))')
+  | node -e 'process.stdin.on("data", d => console.log(JSON.parse(d).csrfToken))')
 
 # Add a new member
 curl -X POST http://localhost:3000/tenant-admin/members \
-  -H "Authorization: Bearer $TOKEN" \
+  -b cookies.txt -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{
     "email": "user@company.com",
@@ -1784,13 +1801,12 @@ curl -X POST http://localhost:3000/tenant-admin/members \
 
 # Update a member's role (use an ID returned by the list call)
 curl -X PUT http://localhost:3000/tenant-admin/members/<member-id> \
-  -H "Authorization: Bearer $TOKEN" \
+  -b cookies.txt -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"role": "Approver"}'
 
 # Fetch all members
-curl http://localhost:3000/tenant-admin/members \
-  -H "Authorization: Bearer $TOKEN"
+curl http://localhost:3000/tenant-admin/members -b cookies.txt
 ```
 
 ### Tenant Admin Permissions
@@ -1865,7 +1881,7 @@ as current version        and workflow restarts
 ### Implementation Notes
 
 - Tenant Admin members and document workflows use tenant-scoped Prisma persistence
-- Protected routes derive tenant context and approval identity from JWT claims, and re-check account and tenant status on every request
+- Protected routes derive tenant context and approval identity from the session's account, and re-check account and tenant status on every request
 - Email invitations are recorded in the audit log but not yet sent (TODO: implement email service and account activation)
 - Platform Admin tenant actions use persisted data through the secured `/platform-admin/tenants` APIs
 
@@ -1880,7 +1896,7 @@ The frontend admin page is now connected to the backend API routes.
 3. Form submission sends a `POST /tenant-admin/members` request to add a new member
 4. Role and designation dropdown changes trigger `PUT /tenant-admin/members/:id`
 5. Delete button calls `DELETE /tenant-admin/members/:id`, which suspends the member; the row stays listed as inactive
-6. Every request sends the token saved at sign-in (`erp_access_token` in local storage)
+6. Every request sends the session cookie, and changes also send the CSRF token (added by the fetch wrapper in `frontend/src/app/lib/session.ts`)
 
 **API client:**
 
@@ -1921,8 +1937,8 @@ Backend environment variables:
 | Variable | Required | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Yes | PostgreSQL connection string, e.g. `postgresql://postgres:<your-db-password>@localhost:5432/erp` |
-| `JWT_SECRET` | In production | Secret used to sign login tokens: a random value of at least 32 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. Without it (outside production) the backend uses a random secret for that run, so everyone signs in again after a restart; set it locally too if that is inconvenient. The old published development secret is refused everywhere. |
-| `NODE_ENV` | In production | Set to `production` on every server, staging included. The backend then refuses to start without a strong `JWT_SECRET` and an explicit `CORS_ORIGINS`. Leave unset on your own machine. |
+| `NODE_ENV` | In production | Set to `production` on every server, staging included. The backend then refuses to start without an explicit `CORS_ORIGINS`, and the session cookie becomes `Secure` (HTTPS only) with the `__Host-` prefix. Leave unset on your own machine. |
+| `COOKIE_SECURE` | No | `true` makes the session cookie `Secure` without `NODE_ENV=production`, for example on an HTTPS staging server. |
 | `CORS_ORIGINS` | In production | Comma-separated frontend origins allowed to call the API from a browser, e.g. `https://app.example.com`. Defaults to `http://localhost:3001` outside production. `*` and paths are refused. |
 | `TRUST_PROXY` | Behind a proxy | Set (for example `1`) when the backend runs behind a load balancer or reverse proxy, so sign-in throttling sees the client's address. Leave unset otherwise: it makes the backend trust `X-Forwarded-For`. |
 | `PORT` | No | Backend port (default `3000`) |
@@ -2001,7 +2017,7 @@ The admin dashboard will now fetch and manage members through the live backend A
 
 ### Testing the API
 
-See the authenticated curl examples under **Backend: Member Management API** above. Every route except `GET /`, `POST /auth/tenant/login`, and `POST /auth/platform/login` requires an `Authorization: Bearer <token>` header.
+See the authenticated curl examples under **Backend: Member Management API** above. Every route except `GET /`, `POST /auth/tenant/login`, and `POST /auth/platform/login` requires the session cookie, and changes also need the `X-CSRF-Token` header.
 
 ---
 

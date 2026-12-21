@@ -11,14 +11,14 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
-import type { AuthenticatedRequest } from '../../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../../auth/guards/session-auth.guard.js';
+import type { AuthenticatedRequest } from '../../auth/guards/session-auth.guard.js';
 import { TenantAdminGuard } from '../../auth/guards/tenant-admin.guard.js';
 import { MembersService } from './members.service.js';
 import { CreateMemberDto, UpdateMemberDto, MemberResponseDto } from '../dto/member.dto.js';
 
 @Controller('tenant-admin/members')
-@UseGuards(JwtAuthGuard, TenantAdminGuard)
+@UseGuards(SessionAuthGuard, TenantAdminGuard)
 export class MembersController {
   constructor(private readonly membersService: MembersService) {}
 

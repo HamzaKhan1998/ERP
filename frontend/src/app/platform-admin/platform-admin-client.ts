@@ -17,8 +17,7 @@ export async function assignTenantAdmin(id: string, data: { email: string; name?
 export async function updateTenantStatus(id: string, status: PlatformTenant['status']) { return request(`/platform-admin/tenants/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }); }
 
 async function request(path: string, options: RequestInit = {}) {
-  const token = window.localStorage.getItem('erp_access_token');
-  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || 'Platform operation failed');
   return body;
