@@ -20,8 +20,7 @@ export interface DocumentListItem {
 }
 
 export async function listDocuments(): Promise<DocumentListItem[]> {
-  const token = window.localStorage.getItem('erp_access_token');
-  const response = await fetch(`${API_BASE_URL}/documents`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${API_BASE_URL}/documents`);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || 'Documents could not be loaded');
   return body;
@@ -67,32 +66,28 @@ export interface DocumentDetail {
 
 /** Sends a draft or returned document to its Reviewed By person. */
 export async function submitDocument(id: string) {
-  const token = window.localStorage.getItem('erp_access_token');
-  const response = await fetch(`${API_BASE_URL}/documents/${id}/submit`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${API_BASE_URL}/documents/${id}/submit`, { method: 'POST' });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || 'Document could not be submitted');
   return body;
 }
 
 export async function getDocument(id: string): Promise<DocumentDetail> {
-  const token = window.localStorage.getItem('erp_access_token');
-  const response = await fetch(`${API_BASE_URL}/documents/${id}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${API_BASE_URL}/documents/${id}`);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || 'Document could not be loaded');
   return body;
 }
 
 export async function publishVersion(versionId: string) {
-  const token = window.localStorage.getItem('erp_access_token');
-  const response = await fetch(`${API_BASE_URL}/documents/versions/${versionId}/publish`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${API_BASE_URL}/documents/versions/${versionId}/publish`, { method: 'POST' });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || 'Version could not be published');
   return body;
 }
 
 export async function downloadFile(fileId: string) {
-  const token = window.localStorage.getItem('erp_access_token');
-  const response = await fetch(`${API_BASE_URL}/files/${fileId}/download`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${API_BASE_URL}/files/${fileId}/download`);
   if (!response.ok) throw new Error('File could not be downloaded');
   const blob = await response.blob();
   const disposition = response.headers.get('content-disposition');

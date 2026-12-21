@@ -10,8 +10,7 @@ export interface AuditLogItem {
 }
 
 export async function listAuditLogs(): Promise<AuditLogItem[]> {
-  const token = window.localStorage.getItem('erp_access_token');
-  const response = await fetch(`${API_BASE_URL}/audit-logs`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${API_BASE_URL}/audit-logs`);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || 'Audit log could not be loaded');
   return body;

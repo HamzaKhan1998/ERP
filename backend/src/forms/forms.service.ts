@@ -12,7 +12,7 @@ import {
   SubmitFormVersionDto,
   UpdateFormTemplateDto,
 } from './dto/forms.dto.js';
-import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedUser } from '../auth/guards/session-auth.guard.js';
 
 /** Fields of a person shown alongside a form revision's approval. */
 const personSelect = { id: true, name: true, email: true, designation: true } as const;

@@ -8,8 +8,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/session-auth.guard.js';
 import {
   CreateChangeRequestDto,
   CreateProcedureDto,
@@ -22,7 +22,7 @@ import {
 import { DocumentsService } from './documents.service.js';
 
 @Controller('documents')
-@UseGuards(JwtAuthGuard)
+@UseGuards(SessionAuthGuard)
 export class DocumentsController {
   constructor(private readonly documentsService: DocumentsService) {}
 

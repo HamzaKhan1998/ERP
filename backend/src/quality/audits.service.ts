@@ -3,7 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { AuditStatus, FindingStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
-import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedUser } from '../auth/guards/session-auth.guard.js';
 import { ActingUser, QualityAccessService, Transaction, clean, lockRow, parseDate, personSelect, required } from './quality-access.service.js';
 import { AuditPlanDto, CancelAuditDto, IssueAuditReportDto, UpdateChecklistItemDto } from './dto/audit.dto.js';
 

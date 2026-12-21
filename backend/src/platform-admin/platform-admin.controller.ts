@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/session-auth.guard.js';
 import { PlatformAdminGuard } from '../auth/guards/platform-admin.guard.js';
 import { AssignTenantAdminDto, CreateTenantDto, UpdateTenantDto, UpdateTenantStatusDto } from './dto/platform-admin.dto.js';
 import { PlatformAdminService } from './platform-admin.service.js';
 
 @Controller('platform-admin/tenants')
-@UseGuards(JwtAuthGuard, PlatformAdminGuard)
+@UseGuards(SessionAuthGuard, PlatformAdminGuard)
 export class PlatformAdminController {
   constructor(private readonly platformAdminService: PlatformAdminService) {}
 

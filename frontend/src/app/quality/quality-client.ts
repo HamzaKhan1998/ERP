@@ -1,4 +1,4 @@
-import { API_BASE_URL, SessionUser, getToken } from '../lib/session';
+import { API_BASE_URL, SessionUser } from '../lib/session';
 
 // ---- Shapes returned by the audits, findings, and CAPA endpoints ----
 
@@ -115,10 +115,9 @@ export function todayPlus(days: number) {
 // ---- Requests ----
 
 export async function qualityRequest<T>(path: string, method: 'POST' | 'PUT' = 'POST', body?: unknown): Promise<T> {
-  const token = getToken();
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body ?? {}),
   });
   const data = await response.json().catch(() => ({}));
@@ -130,12 +129,10 @@ export async function qualityRequest<T>(path: string, method: 'POST' | 'PUT' = '
 }
 
 export async function uploadFindingEvidence(findingId: string, file: File) {
-  const token = getToken();
   const form = new FormData();
   form.append('file', file);
   const response = await fetch(`${API_BASE_URL}/files/findings/${findingId}`, {
     method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
   });
   const data = await response.json().catch(() => ({}));
@@ -143,10 +140,9 @@ export async function uploadFindingEvidence(findingId: string, file: File) {
   return data;
 }
 
-/** Downloads an attachment with the session token and saves it under its original name. */
+/** Downloads an attachment (the session cookie authorises it) and saves it under its original name. */
 export async function downloadFile(fileId: string, name: string) {
-  const token = getToken();
-  const response = await fetch(`${API_BASE_URL}/files/${fileId}/download`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${API_BASE_URL}/files/${fileId}/download`);
   if (!response.ok) throw new Error('Download failed');
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');

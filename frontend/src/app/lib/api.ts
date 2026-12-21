@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { API_BASE_URL, getToken } from './session';
+import { API_BASE_URL } from './session';
 
-/** Authenticated GET against the backend API. Throws with the server's message on failure. */
+/**
+ * Authenticated GET against the backend API (the session cookie is sent by the fetch wrapper in
+ * session.ts). Throws with the server's message on failure.
+ */
 export async function apiGet<T>(path: string): Promise<T> {
-  const token = getToken();
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const response = await fetch(`${API_BASE_URL}${path}`);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(typeof body.message === 'string' ? body.message : `Request failed (${response.status})`);

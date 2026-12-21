@@ -4,7 +4,7 @@ import { access, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FileAssetUploadStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedUser } from '../auth/guards/session-auth.guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 
 /**

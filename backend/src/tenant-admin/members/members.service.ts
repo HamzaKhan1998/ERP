@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditLogService } from '../../audit-log/audit-log.service.js';
-import type { AuthenticatedUser } from '../../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedUser } from '../../auth/guards/session-auth.guard.js';
 import { CreateMemberDto, MemberResponseDto, UpdateMemberDto } from '../dto/member.dto.js';
 
 /** Role label used by the Tenant Admin UI; it is the only role that grants admin access. */

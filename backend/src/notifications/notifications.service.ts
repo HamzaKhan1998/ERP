@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedUser } from '../auth/guards/session-auth.guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 
 @Injectable()

@@ -92,12 +92,10 @@ export async function createRecord(data: { templateId: string; values: Record<st
 }
 
 export async function uploadRecordFile(recordId: string, file: File) {
-  const token = window.localStorage.getItem('erp_access_token');
   const form = new FormData();
   form.append('file', file);
   const response = await fetch(`${API_BASE_URL}/files/records/${recordId}`, {
     method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
   });
   const body = await response.json().catch(() => ({}));
@@ -106,8 +104,7 @@ export async function uploadRecordFile(recordId: string, file: File) {
 }
 
 async function request(path: string, options: RequestInit = {}) {
-  const token = window.localStorage.getItem('erp_access_token');
-  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || 'Form operation failed');
   return body;

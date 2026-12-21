@@ -2,15 +2,15 @@ import { Controller, Get, Param, Post, Query, Req, Res, UploadedFile, UseGuards,
 import { FileInterceptor } from '@nestjs/platform-express';
 import { createReadStream } from 'node:fs';
 import type { Response } from 'express';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/session-auth.guard.js';
 import { FilesService } from './files.service.js';
 
 // Matches the per-type limit enforced in FilesService; rejects oversized uploads before buffering them.
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 @Controller('files')
-@UseGuards(JwtAuthGuard)
+@UseGuards(SessionAuthGuard)
 export class FilesController {
   constructor(private readonly filesService: FilesService) {}
 

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
 import { CompanyUserGuard } from './quality-access.service.js';
-import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/session-auth.guard.js';
 import { FindingsService } from './findings.service.js';
 import {
   CloseFindingDto,
@@ -15,7 +15,7 @@ import {
 } from './dto/finding.dto.js';
 
 @Controller()
-@UseGuards(JwtAuthGuard, CompanyUserGuard)
+@UseGuards(SessionAuthGuard, CompanyUserGuard)
 export class FindingsController {
   constructor(private readonly findings: FindingsService) {}
 

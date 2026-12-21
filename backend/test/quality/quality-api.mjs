@@ -16,15 +16,25 @@ function check(name, ok, detail = '') {
   if (ok) results.pass++;
   else { results.fail++; results.failures.push(`[${section}] ${name} ${detail}`); console.log(`FAIL ${name} ${detail}`); }
 }
+// A signed-in session as these tests carry it: "<session cookie>|<CSRF token>" (see test/security/README.md).
+const auth = (session) => {
+  if (!session) return {};
+  const [cookie, csrf] = session.split('|');
+  return { cookie, 'x-csrf-token': csrf };
+};
+const sessionOf = (res, data) => {
+  const cookie = (res.headers.getSetCookie?.() ?? []).find((c) => c.startsWith('erp_session='));
+  return cookie && data?.csrfToken ? `${cookie.split(';')[0]}|${data.csrfToken}` : undefined;
+};
 async function call(token, method, path, body, raw = false) {
-  const headers = token ? { authorization: `Bearer ${token}` } : {};
+  const headers = auth(token);
   let payload;
   if (method === 'GET') body = undefined;
   if (raw) payload = body; else if (body !== undefined) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body); }
   const res = await fetch(API + path, { method, headers, body: payload });
   const text = await res.text();
   let data; try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data };
+  return { status: res.status, data, session: sessionOf(res, data) };
 }
 async function expect(name, promise, status, test) {
   const r = await promise;
@@ -44,8 +54,8 @@ const count = async (table, where = 'true', params = []) => Number((await db.que
 
 const login = async (email, subdomain = 'acme') => {
   const r = await call(null, 'POST', '/auth/tenant/login', { subdomain, email, password: process.env.SEED_PASSWORD });
-  if (!r.data.accessToken) throw new Error(`login failed for ${email}: ${JSON.stringify(r.data)}`);
-  return r.data.accessToken;
+  if (!r.session) throw new Error(`login failed for ${email}: ${JSON.stringify(r.data)}`);
+  return r.session;
 };
 const idOf = async (email) => (await db.query('SELECT id FROM "User" WHERE email=$1', [email])).rows[0].id;
 const day = (offset) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
@@ -60,7 +70,7 @@ const T = {
   viewer: await login('viewer@acme.com'),
   gx: await login('admin@globex.com', 'globex'),
   gw: await login('worker@globex.com', 'globex'),
-  pa: (await call(null, 'POST', '/auth/platform/login', { email: 'hamzakhannaghar1998@gmail.com', password: process.env.SEED_PASSWORD })).data.accessToken,
+  pa: (await call(null, 'POST', '/auth/platform/login', { email: 'hamzakhannaghar1998@gmail.com', password: process.env.SEED_PASSWORD })).session,
 };
 const U = {
   admin: await idOf('tenant.admin@acme.com'), mr: await idOf('management.rep@acme.com'), ceo: await idOf('ceo@acme.com'),
@@ -438,9 +448,9 @@ await expect('unknown finding', upload(T.op, FAKE, pdf, 'application/pdf', 'x.pd
 await expect('other company finding', upload(T.gw, si.id, pdf, 'application/pdf', 'x.pdf'), 404);
 await expect('path-like filename is neutralised', upload(T.op, si.id, pdf, 'application/pdf', '../../etc/passwd.pdf'), 201, (f) => !f.originalName.includes('/') && !('storageKey' in f));
 await expect('finding lists 3 files', call(T.op, 'GET', `/findings/${si.id}`), 200, (f) => f.files.length === 3);
-const dl = await fetch(`${API}/files/${pdfUp.id}/download`, { headers: { authorization: `Bearer ${T.ceo}` } });
+const dl = await fetch(`${API}/files/${pdfUp.id}/download`, { headers: auth(T.ceo) });
 check('colleague downloads the PDF', dl.status === 200 && Buffer.from(await dl.arrayBuffer()).equals(pdf), dl.status);
-const dlx = await fetch(`${API}/files/${pdfUp.id}/download`, { headers: { authorization: `Bearer ${T.gw}` } });
+const dlx = await fetch(`${API}/files/${pdfUp.id}/download`, { headers: auth(T.gw) });
 check('other company cannot download -> 404', dlx.status === 404, dlx.status);
 
 // ============================================================

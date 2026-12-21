@@ -1,8 +1,15 @@
-// Shared session helpers: the stored token, the signed-in user, and where each role lands.
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+// Shared session helpers: who is signed in, the CSRF token, and where each role lands.
+//
+// The session itself is an HttpOnly cookie set by the API, which page scripts cannot read. The
+// browser keeps only a copy of the signed-in user's profile (to draw the header before the API
+// answers) and the session's CSRF token, which every change request sends in X-CSRF-Token.
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-export const TOKEN_KEY = 'erp_access_token';
+const PROFILE_KEY = 'erp_session_user';
+const CSRF_KEY = 'erp_csrf_token';
+/** Where the old JWT was kept before sessions moved to cookies; removed on load. */
+const LEGACY_TOKEN_KEY = 'erp_access_token';
 
 export type SessionScope = 'TENANT_USER' | 'PLATFORM_ADMIN';
 
@@ -21,57 +28,84 @@ export interface SessionUser {
 
 export const CHANGE_PASSWORD_PATH = '/account/password';
 
-/** Stores a new token, e.g. the one returned after changing the password. */
-export function storeToken(token: string) {
+function readStorage(key: string): string | null {
   try {
-    window.localStorage.setItem(TOKEN_KEY, token);
-  } catch {
-    // Storage unavailable: the session lasts until the page is reloaded.
-  }
-}
-
-export function getToken(): string | null {
-  try {
-    return window.localStorage.getItem(TOKEN_KEY);
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
+function writeStorage(key: string, value: string | null) {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable: the app still works until the page is reloaded.
+  }
+}
+
+/** Keeps what a sign-in (or password change) returned: the CSRF token and the user's profile. */
+export function storeSession(session: { csrfToken: string; user: SessionUser }) {
+  writeStorage(CSRF_KEY, session.csrfToken);
+  writeStorage(PROFILE_KEY, JSON.stringify(session.user));
+  window.dispatchEvent(new Event('erp-session'));
+}
+
+/** Forgets the signed-in user in this browser (the server session is ended by signOut). */
 export function clearSession() {
-  try {
-    window.localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    // Storage unavailable: nothing to clear.
-  }
+  writeStorage(CSRF_KEY, null);
+  writeStorage(PROFILE_KEY, null);
+  writeStorage(LEGACY_TOKEN_KEY, null);
+  window.dispatchEvent(new Event('erp-session'));
 }
 
-/** Reads the (unverified) claims in the stored token. Only used to choose UI, never for access decisions. */
-export function tokenClaims(token: string | null = getToken()): SessionUser | null {
-  if (!token) return null;
-  try {
-    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const claims = JSON.parse(atob(payload));
-    return {
-      id: claims.sub,
-      email: claims.email,
-      scope: claims.scope,
-      isTenantAdmin: Boolean(claims.isTenantAdmin),
-      isPlatformAdmin: Boolean(claims.isPlatformAdmin),
-    };
-  } catch {
-    return null;
+export function getCsrfToken(): string | null {
+  return readStorage(CSRF_KEY);
+}
+
+let cachedProfileText: string | null = null;
+let cachedProfile: SessionUser | null = null;
+
+/**
+ * The profile stored at sign-in, or null when nobody is signed in in this browser. Only used to
+ * choose what to show; the API decides what the user may do.
+ */
+export function getStoredUser(): SessionUser | null {
+  const text = readStorage(PROFILE_KEY);
+  if (text !== cachedProfileText) {
+    cachedProfileText = text;
+    try {
+      cachedProfile = text ? (JSON.parse(text) as SessionUser) : null;
+    } catch {
+      cachedProfile = null;
+    }
   }
+  return cachedProfile;
 }
 
 /** Fresh profile from the backend; returns null if the session is no longer valid. */
 export async function fetchCurrentUser(): Promise<SessionUser | null> {
-  const token = getToken();
-  if (!token) return null;
-  const response = await fetch(`${API_BASE_URL}/auth/me`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!getStoredUser()) return null;
+  const response = await fetch(`${API_BASE_URL}/auth/me`);
   if (response.status === 401) return null;
   if (!response.ok) throw new Error('Profile could not be loaded');
-  return response.json();
+  const { csrfToken, ...user } = await response.json();
+  if (typeof csrfToken === 'string' && csrfToken !== getCsrfToken()) writeStorage(CSRF_KEY, csrfToken);
+  return user as SessionUser;
+}
+
+/** Ends the session on the server, forgets it here, and opens the sign-in page. */
+export async function signOut(everywhere = false) {
+  const scope = getStoredUser()?.scope;
+  try {
+    await fetch(`${API_BASE_URL}/auth/${everywhere ? 'logout-all' : 'logout'}`, { method: 'POST' });
+  } catch {
+    // Backend unreachable: the session cookie still expires on its own.
+  }
+  clearSession();
+  // A full page load discards every page's in-memory state.
+  window.location.assign(loginPathFor(scope));
 }
 
 export function loginPathFor(scope: SessionScope | undefined) {
@@ -112,35 +146,38 @@ export function signInReasonMessage(): string | null {
 
 const noSubscription = () => () => {};
 
-function subscribeToStorage(onChange: () => void) {
+function subscribeToSession(onChange: () => void) {
   window.addEventListener('storage', onChange);
-  return () => window.removeEventListener('storage', onChange);
+  window.addEventListener('erp-session', onChange);
+  return () => {
+    window.removeEventListener('storage', onChange);
+    window.removeEventListener('erp-session', onChange);
+  };
 }
 
-/** The stored token (null during server rendering). Updates if another tab signs in or out. */
-export function useStoredToken(): string | null {
-  return useSyncExternalStore(subscribeToStorage, getToken, () => null);
+/** The profile stored at sign-in (null during server rendering). Updates if another tab signs in or out. */
+export function useStoredUser(): SessionUser | null {
+  return useSyncExternalStore(subscribeToSession, getStoredUser, () => null);
 }
 
 /**
- * The signed-in user: shown straight away from the token's claims, then replaced by the
- * server profile (name, designation, tenant, current admin rights). Null when signed out.
+ * The signed-in user: shown straight away from the profile stored at sign-in, then replaced by
+ * the server profile (name, designation, tenant, current admin rights). Null when signed out.
  */
 export function useCurrentUser(): SessionUser | null {
-  const token = useStoredToken();
-  const claims = useMemo(() => tokenClaims(token), [token]);
-  const [profile, setProfile] = useState<{ token: string; user: SessionUser } | null>(null);
+  const stored = useStoredUser();
+  const [profile, setProfile] = useState<{ stored: SessionUser; user: SessionUser } | null>(null);
 
   useEffect(() => {
-    if (!token) return;
+    if (!stored) return;
     let cancelled = false;
     fetchCurrentUser()
-      .then((user) => { if (!cancelled && user) setProfile({ token, user }); })
-      .catch(() => { /* Backend unreachable: keep the token-based identity. */ });
+      .then((user) => { if (!cancelled && user) setProfile({ stored, user }); })
+      .catch(() => { /* Backend unreachable: keep the stored profile. */ });
     return () => { cancelled = true; };
-  }, [token]);
+  }, [stored]);
 
-  return profile && profile.token === token ? profile.user : claims;
+  return profile && profile.stored === stored ? profile.user : stored;
 }
 
 /** How a user is described under their name: their role or designation. */
@@ -178,43 +215,71 @@ let redirectingToSignIn = false;
 let redirectingToPasswordChange = false;
 
 /** The API refuses everything but the change-password call until the user picks their own password. */
-async function requiresPasswordChange(response: Response): Promise<boolean> {
-  if (response.status !== 403) return false;
+async function errorCode(response: Response): Promise<string | undefined> {
+  if (response.status !== 403) return undefined;
   try {
     const body = await response.clone().json();
-    return body?.code === 'PASSWORD_CHANGE_REQUIRED';
+    return typeof body?.code === 'string' ? body.code : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 /**
- * Sends the user to the sign-in page when any API call reports that the session
- * is no longer valid (401), instead of leaving an error on the page. Installed once,
- * when the app loads, so it also covers the first requests a page makes.
+ * Wraps fetch for every call to the API: sends the session cookie, adds the CSRF token to
+ * requests that change data, and sends the user to the sign-in page when the session has
+ * ended (401) or to the change-password page when that is required. Installed once, when the
+ * app loads, so it also covers the first requests a page makes.
  */
 export function installSessionExpiryHandler() {
   if (expiryHandlerInstalled || typeof window === 'undefined') return;
   expiryHandlerInstalled = true;
+  // Sessions no longer use a token in local storage.
+  writeStorage(LEGACY_TOKEN_KEY, null);
 
   const originalFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
-    const response = await originalFetch(input, init);
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const isApiCall = url.startsWith(API_BASE_URL);
-    const isLoginCall = isApiCall && url.slice(API_BASE_URL.length).startsWith('/auth/') && !url.endsWith('/auth/me');
+    if (!isApiCall) return originalFetch(input, init);
+
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const send = (csrfToken: string | null) => {
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      if (!SAFE_METHODS.has(method) && csrfToken) headers.set('X-CSRF-Token', csrfToken);
+      return originalFetch(input, { ...init, headers, credentials: 'include' });
+    };
+
+    let response = await send(getCsrfToken());
+    // A token from an older session (for example after signing in again in another tab): fetch
+    // the current one and try once more.
+    if (!SAFE_METHODS.has(method) && (await errorCode(response)) === 'CSRF_TOKEN_INVALID') {
+      const me = await originalFetch(`${API_BASE_URL}/auth/me`, { credentials: 'include' });
+      if (me.ok) {
+        const { csrfToken } = await me.json();
+        if (typeof csrfToken === 'string') {
+          writeStorage(CSRF_KEY, csrfToken);
+          response = await send(csrfToken);
+        }
+      }
+    }
+
+    const path = url.slice(API_BASE_URL.length);
+    const isLoginCall = path.startsWith('/auth/') && !path.startsWith('/auth/me');
     const onLoginPage = window.location.pathname.startsWith('/login');
 
     // Pages often fire several requests at once; only the first 401 redirects, so the
     // reason and destination are based on the session as it was.
-    if (response.status === 401 && isApiCall && !isLoginCall && !onLoginPage && !redirectingToSignIn) {
+    if (response.status === 401 && !isLoginCall && !onLoginPage && !redirectingToSignIn) {
       redirectingToSignIn = true;
-      const hadSession = Boolean(getToken());
-      const scope = tokenClaims()?.scope ?? (window.location.pathname.startsWith('/platform-admin') ? 'PLATFORM_ADMIN' : 'TENANT_USER');
+      const stored = getStoredUser();
+      const scope = stored?.scope ?? (window.location.pathname.startsWith('/platform-admin') ? 'PLATFORM_ADMIN' : 'TENANT_USER');
       clearSession();
       const params = new URLSearchParams({
         next: window.location.pathname + window.location.search,
-        reason: hadSession ? 'expired' : 'signin',
+        reason: stored ? 'expired' : 'signin',
       });
       // A full page load (not router.push) deliberately discards every page's in-memory state.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
@@ -222,7 +287,7 @@ export function installSessionExpiryHandler() {
     }
 
     const onPasswordPage = window.location.pathname.startsWith(CHANGE_PASSWORD_PATH);
-    if (isApiCall && !onPasswordPage && !onLoginPage && !redirectingToPasswordChange && (await requiresPasswordChange(response))) {
+    if (!onPasswordPage && !onLoginPage && !redirectingToPasswordChange && (await errorCode(response)) === 'PASSWORD_CHANGE_REQUIRED') {
       redirectingToPasswordChange = true;
       const params = new URLSearchParams({ next: window.location.pathname + window.location.search });
       // A full page load, as above, so no page keeps running with refused requests.

@@ -161,7 +161,7 @@ model User {
   /// Set for accounts whose password someone else chose (the seed); every API call except
   /// changing the password is refused until the user picks their own.
   mustChangePassword Boolean          @default(false)
-  /// Tokens issued before this time are refused, so changing a password signs out other sessions.
+  /// When the password was last changed (every session is ended at that moment).
   passwordChangedAt DateTime?
   designation    String?
   department     String?
@@ -185,6 +185,7 @@ model User {
   formVersionSubmissions FormVersionApproval[] @relation("FormVersionSubmitter")
   documentsCreated      Document[]            @relation("DocumentCreator")
   auditLogs             AuditLog[]
+  sessions              Session[]
   auditsLed             Audit[]               @relation("AuditLeadAuditor")
   auditsCreated         Audit[]               @relation("AuditCreator")
   auditTeams            AuditTeamMember[]
@@ -756,4 +757,25 @@ model CapaAction {
 
   @@index([capaId])
   @@index([ownerId, completedAt])
+}
+
+/// A signed-in browser. The cookie holds a random token; only its SHA-256 hash is stored, so a
+/// database leak does not hand out live sessions. Signing out, changing a password, or an admin
+/// action sets revokedAt, which ends the session at once.
+model Session {
+  id         String    @id @default(uuid())
+  tokenHash  String    @unique
+  /// Sent back by the frontend in the X-CSRF-Token header on every change (POST, PATCH, PUT, DELETE).
+  csrfToken  String
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scope      String
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  address    String?
+  userAgent  String?
+
+  @@index([userId])
 }

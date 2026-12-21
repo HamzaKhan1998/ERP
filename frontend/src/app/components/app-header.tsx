@@ -7,11 +7,10 @@ import styles from './app-header.module.css';
 import {
   CHANGE_PASSWORD_PATH,
   SessionUser,
-  clearSession,
   installSessionExpiryHandler,
   landingPathFor,
-  loginPathFor,
   roleLabel,
+  signOut,
   useCurrentUser,
   useIsClient,
   canViewAuditLog,
@@ -138,12 +137,6 @@ export function AppHeader() {
 
   if (pathname.startsWith('/login')) return null;
 
-  function signOut() {
-    const scope = user?.scope;
-    clearSession();
-    window.location.assign(loginPathFor(scope));
-  }
-
   // Until the user picks their own password, only the change-password page works.
   const entries = user && !user.mustChangePassword ? visibleNav(user) : [];
   const current = activeHref(pathname, entries.flatMap((entry) => (isGroup(entry) ? entry.items : [entry])));
@@ -186,7 +179,7 @@ export function AppHeader() {
                 <small>{roleLabel(user)}</small>
               </span>
               <Link className={styles.password} href={CHANGE_PASSWORD_PATH}>Password</Link>
-              <button type="button" className={styles.signOut} onClick={signOut}>Sign out</button>
+              <button type="button" className={styles.signOut} onClick={() => void signOut()}>Sign out</button>
             </>
           ) : isClient ? (
             <Link className={styles.signIn} href="/login">Sign in</Link>

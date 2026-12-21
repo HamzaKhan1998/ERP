@@ -1,6 +1,6 @@
 # Product Requirements Document: Quality ERP gap analysis and build plan
 
-Prepared 8 December 2026 by Hamza Khan. Benchmarks Quality ERP against commercial QMS products, open-source options, ISO 9001:2026, and API Spec Q1 10th edition, and sets the build plan.
+Prepared 8 December 2026 by Hamza Khan; progress updated 21 December 2026. Benchmarks Quality ERP against commercial QMS products, open-source options, ISO 9001:2026, and API Spec Q1 10th edition, and sets the build plan.
 
 ## Summary
 
@@ -13,6 +13,8 @@ The gaps fall into three groups:
 - **Expected by buyers comparing products:** dashboards and reports, global search, e-signatures with re-authentication, Word import, escalations, traceability of material test reports.
 
 Recommended order: **Phase 0** makes the product sellable (about 4 weeks). **Phase 1** closes every certification-audit gap for API Q1 and ISO 9001 (about 14 weeks). **Phase 2** reaches parity with small-business leaders such as QT9 (about 10 weeks). **Phase 3** builds oil-and-gas differentiators. Effort assumes one developer working with Claude.
+
+**Progress, 21 December 2026:** the security part of Phase 0 is largely done (PRs #13 to #16; details in [SECURITY_AUDIT.md](SECURITY_AUDIT.md)). Sign-in now uses server-side sessions in HttpOnly cookies with CSRF protection and real sign-out, accounts lock after 5 wrong passwords, seeded accounts must choose their own password, every pull request runs builds, dependency audits, and the API test suites in CI, and 14 of the 18 audit findings are fixed. The rest of Phase 0 (email and account activation, hosting and backups, role-based permissions, cloud file storage, PDF output, company settings, data import) has not started. Until email and account activation are built, invited members cannot sign in.
 
 The positioning to protect: fast setup measured in days, API Q1-native workflows, and pricing below the roughly $12,000 a year where life-science QMS products start.
 
@@ -90,7 +92,7 @@ Of 27 areas, 7 are strong, 9 partial, and 11 missing. Phase is when the gap clos
 | 13 | E-signatures and audit trail | Decisions recorded; every action logged | Password re-entry at signing, stated meaning, old and new values kept | Partial | 2 |
 | 14 | Search | Filters on each list | Global full-text search | Partial | 2 |
 | 15 | Evidence files | PDF, JPEG, PNG on local disk with content checks | Word and Excel, cloud storage, virus scanning, retention | Partial | 0 |
-| 16 | Security and operations | Hashed passwords, signed sessions, company isolation | MFA, lockout, SSO, backups, monitoring, uptime commitments | Partial | 0 |
+| 16 | Security and operations | Hashed passwords, server-side sessions in HttpOnly cookies with CSRF protection and sign-out, login lockout, forced first-sign-in password change, company isolation, CI with dependency audits and security tests | MFA, SSO, backups, monitoring, uptime commitments | Partial | 0 |
 | 17 | Role-based permissions | Fixed rules: Tenant Admin or Management Representative leads quality | Roles and permissions each company assigns | Missing | 0 |
 | 18 | Risk and opportunity register, contingency plans | None | Scored register, heat map, treatments, tested contingency plans | Missing | 1 |
 | 19 | Management of change (processes, equipment, people, suppliers) | Documents only | Risk-assessed MOC with impact checklist and verification | Missing | 1 |
@@ -233,10 +235,10 @@ Rows marked Phase 0 block a paying client; the rest are what buyers check during
 
 | Area | What to build | Done when | Phase |
 | --- | --- | --- | --- |
-| Email and accounts | Email provider (for example Amazon SES or Resend) with templates for every in-app notification; invitation with account activation; forgot-password and reset; daily digest; per-user email preferences; bounce handling | An invited member sets a password from the email and signs in; every notification type sends; resets expire after 1 hour | 0 |
-| Production hosting and backups | Production and staging environments; managed PostgreSQL with daily backups and point-in-time recovery; monthly restore drill; error tracking (for example Sentry); uptime monitor; structured logs; fix `start:prod` path and the unsaved procedure department field | A restore to staging from last night's backup succeeds; alerts reach you within 5 minutes of downtime | 0 |
+| Email and accounts | Email provider (for example Amazon SES or Resend) with templates for every in-app notification; invitation with account activation (today invited members have no way to set a password); forgot-password and reset; daily digest; per-user email preferences; bounce handling. Password change and the forced first-sign-in change already exist | An invited member sets a password from the email and signs in; every notification type sends; resets expire after 1 hour | 0 |
+| Production hosting and backups | Production and staging environments; managed PostgreSQL with daily backups and point-in-time recovery; monthly restore drill; error tracking (for example Sentry); uptime monitor; structured logs; fix the unsaved procedure department field (`start:prod` is fixed). The frontend and API must share a registrable domain (for example `app.` and `api.` of one domain) so the session cookie is sent | A restore to staging from last night's backup succeeds; alerts reach you within 5 minutes of downtime | 0 |
 | Role-based permissions | Roles each company assigns (Quality Manager, Document Controller, Auditor, Approver, Employee, Viewer) and a permission matrix replacing the fixed “Tenant Admin or Management Representative” rule; department on every user | Every endpoint checks a permission, not a designation; the edge-case suites run per role | 0 |
-| Security basics | Restrict CORS to the app's own domains; login lockout after 5 failures for 15 minutes; 12-character password policy; 30-minute idle timeout; refresh tokens with revocation on sign-out and suspension; rate limiting; security headers; weekly dependency audit | An external scan shows no high findings; a revoked session stops working immediately | 0 |
+| Security basics | **Done:** CORS limited to the app's own domains; login lockout after 5 failures for 15 minutes; 12-character password policy; server-side sessions with revocation on sign-out, password change, and suspension; 2-hour idle timeout; sign-in throttling; security headers and nonce-based CSP; dependency audit on every pull request and weekly Dependabot updates. **Left:** rate limiting on the whole API, alerts on bursts of failed sign-ins, an external scan | An external scan shows no high findings; a revoked session stops working immediately (done) | 0 |
 | PDF output | Server-side PDF for procedures, audit reports, CAPA and finding reports, management review minutes; controlled header and footer | PDFs match the screen and carry revision, approvals, and print date | 0 |
 | MFA and single sign-on | Authenticator-app MFA, required for admins; Microsoft and Google sign-in | A Tenant Admin can require MFA for all members | 2 |
 | E-signatures | Password re-entry at every approval, verification, and release; a stated meaning (reviewed, approved, verified effective, released); name, date, time, and meaning printed on screen and in PDFs; signature bound to the exact record version | Matches 21 CFR 11.50, 11.70, and 11.200 ([eCFR](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-A/part-11)) | 2 |
@@ -275,7 +277,7 @@ Each gate is checked before the next phase starts: Phase 1 ends with a mock audi
 
 | Phase | Build order | Effort (developer-weeks) |
 | --- | --- | --- |
-| 0 · Sellable | Hosting and backups → email and accounts → security basics → role-based permissions → cloud file storage → company settings → PDF output → data import | 4 |
+| 0 · Sellable | Hosting and backups → email and accounts → security basics (mostly done) → role-based permissions → cloud file storage → company settings → PDF output → data import | 4 |
 | 1 · Audit-ready | Risk and contingency → MOC → supplier management → calibration → training and competence → nonconforming product → customers and contract review → management review (last, because it pulls from all the others) | 14 |
 | 2 · Competitive | Dashboards and exports → global search → e-signatures and field-level audit trail → MFA and single sign-on → CAPA and audit improvements → document and form improvements → billing | 10 |
 | 3 · Differentiate | Material traceability → inspections and SPC → design control → portals → integrations → AI assistance | Ongoing |
