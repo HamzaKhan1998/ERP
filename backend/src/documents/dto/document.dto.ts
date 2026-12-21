@@ -11,6 +11,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { NormalizeEmail } from '../../common/normalize-email.js';
 
 export type DocumentLevelValue = 'LEVEL_1' | 'LEVEL_2' | 'LEVEL_3' | 'LEVEL_4';
 
@@ -41,12 +42,15 @@ export class ProcedureContentDto {
   @Max(10)
   reviewIntervalYears?: number;
 
+  @NormalizeEmail()
   @IsEmail({ require_tld: false }, { message: 'preparedByEmail must be a valid email address' })
   preparedByEmail: string;
 
+  @NormalizeEmail()
   @IsEmail({ require_tld: false }, { message: 'reviewedByEmail must be a valid email address' })
   reviewedByEmail: string;
 
+  @NormalizeEmail()
   @IsEmail({ require_tld: false }, { message: 'approvedByEmail must be a valid email address' })
   approvedByEmail: string;
 

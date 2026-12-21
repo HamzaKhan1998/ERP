@@ -1,4 +1,5 @@
 import { IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import { NormalizeEmail } from '../../common/normalize-email.js';
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SLUG_MESSAGE = 'may only contain lowercase letters, numbers, and single hyphens';
@@ -31,6 +32,7 @@ export class UpdateTenantDto {
 }
 
 export class AssignTenantAdminDto {
+  @NormalizeEmail()
   @IsEmail({ require_tld: false })
   email: string;
 

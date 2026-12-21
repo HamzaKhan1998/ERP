@@ -265,14 +265,14 @@ export class FormsService {
         completedById: actor.sub,
         values: values as Prisma.InputJsonObject,
       },
-      include: { template: true, formVersion: true, completedBy: true },
+      include: { template: true, formVersion: true, completedBy: { select: personSelect } },
     });
   }
 
   async listRecords(actor: AuthenticatedUser) {
     return this.prisma.qualityRecord.findMany({
       where: { tenantId: actor.tenantId ?? '' },
-      include: { template: true, formVersion: true, completedBy: true, document: true },
+      include: { template: true, formVersion: true, completedBy: { select: personSelect }, document: true },
       orderBy: { createdAt: 'desc' },
     });
   }

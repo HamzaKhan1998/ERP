@@ -36,4 +36,8 @@ async function bootstrap() {
   app.useGlobalFilters(new PrismaExceptionFilter());
   await app.listen(process.env.PORT ?? 3000);
 }
-bootstrap();
+// A startup failure (bad configuration, database unreachable) must stop the process with an error.
+bootstrap().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

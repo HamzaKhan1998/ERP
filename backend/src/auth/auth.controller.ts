@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthService } from './auth.service.js';
-import { PlatformLoginDto, TenantLoginDto } from './dto/login.dto.js';
-import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+import { ChangePasswordDto, PlatformLoginDto, TenantLoginDto } from './dto/login.dto.js';
+import { AllowedBeforePasswordChange, JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import type { AuthenticatedRequest } from './guards/jwt-auth.guard.js';
 
 @Controller('auth')
@@ -21,8 +21,17 @@ export class AuthController {
 
   @Get('me')
   @UseGuards(JwtAuthGuard)
+  @AllowedBeforePasswordChange()
   me(@Req() request: AuthenticatedRequest) {
     return this.authService.currentUser(request.user);
+  }
+
+  @Post('change-password')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @AllowedBeforePasswordChange()
+  changePassword(@Body() dto: ChangePasswordDto, @Req() request: AuthenticatedRequest) {
+    return this.authService.changePassword(request.user, dto, loginContext(request));
   }
 }
 

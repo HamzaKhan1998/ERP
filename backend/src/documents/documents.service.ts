@@ -27,6 +27,13 @@ import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 
 /** Statuses in which the Prepared By owner can still change and (re)submit a document. */
+/** The fields of a person that document screens show; never whole user rows (audit SEC-14). */
+const personSelect = { id: true, name: true, email: true, designation: true } as const;
+/** The fields of a company that document screens show. */
+const tenantSelect = { id: true, name: true, subdomain: true } as const;
+/** File details for lists and pages; the storage location stays on the server. */
+const fileSelect = { id: true, originalName: true, mimeType: true, sizeBytes: true, createdAt: true } as const;
+
 const EDITABLE_STATUSES: DocumentStatus[] = [DocumentStatus.DRAFT, DocumentStatus.RETURNED_FOR_CORRECTION];
 
 /** The sign-off each pending status is waiting for. */
@@ -120,7 +127,7 @@ export class DocumentsService {
         },
       },
       include: {
-        versions: { include: { assignments: { include: { user: true } } } },
+        versions: { include: { assignments: { include: { user: { select: personSelect } } } } },
       },
     });
     await this.auditLog.record({ actor, action: 'DOCUMENT_CREATED', entityType: 'Document', entityId: document.id, details: { controlNumber: dto.controlNumber, level: 'LEVEL_2' } });
@@ -131,14 +138,14 @@ export class DocumentsService {
     return this.prisma.document.findMany({
       where: actor.scope === 'PLATFORM_ADMIN' ? {} : { tenantId: actor.tenantId ?? '' },
       include: {
-        tenant: true,
+        tenant: { select: tenantSelect },
         versions: {
           orderBy: { revisionNumber: 'desc' },
           take: 1,
           include: {
-            assignments: { include: { user: true } },
+            assignments: { include: { user: { select: personSelect } } },
             complianceRefs: true,
-            files: true,
+            files: { select: fileSelect },
           },
         },
         _count: { select: { versions: true, files: true, changeRequests: true, qualityRecords: true } },
@@ -151,17 +158,17 @@ export class DocumentsService {
     const document = await this.prisma.document.findUnique({
       where: { id: documentId },
       include: {
-        tenant: true,
+        tenant: { select: tenantSelect },
         createdBy: { select: { id: true, name: true, email: true } },
         versions: {
           orderBy: { revisionNumber: 'desc' },
           include: {
-            assignments: { include: { user: true } },
-            approvals: { include: { user: true }, orderBy: { decidedAt: 'desc' } },
+            assignments: { include: { user: { select: personSelect } } },
+            approvals: { include: { user: { select: personSelect } }, orderBy: { decidedAt: 'desc' } },
             // Same order as editableDraft, so the edit form shows the row it updates.
             complianceRefs: { orderBy: { id: 'asc' } },
             revisionHistory: { orderBy: { createdAt: 'asc' } },
-            files: true,
+            files: { select: fileSelect },
           },
         },
       },
@@ -312,9 +319,9 @@ export class DocumentsService {
       include: {
         version: {
           include: {
-            document: { include: { tenant: true } },
-            assignments: { include: { user: true } },
-            approvals: { include: { user: true }, orderBy: { decidedAt: 'desc' } },
+            document: { include: { tenant: { select: tenantSelect } } },
+            assignments: { include: { user: { select: personSelect } } },
+            approvals: { include: { user: { select: personSelect } }, orderBy: { decidedAt: 'desc' } },
             complianceRefs: true,
             revisionHistory: true,
           },
@@ -464,7 +471,7 @@ export class DocumentsService {
     const document = await this.prisma.document.findUnique({
       where: { id: dto.documentId },
       include: {
-        tenant: true,
+        tenant: { select: tenantSelect },
         versions: { orderBy: { revisionNumber: 'desc' }, take: 1 },
       },
     });
@@ -488,7 +495,7 @@ export class DocumentsService {
         proposedChange: dto.proposedChange,
         reason: dto.reason,
       },
-      include: { document: true, sourceVersion: true, requestedBy: true },
+      include: { document: true, sourceVersion: true, requestedBy: { select: personSelect } },
     });
     await this.auditLog.record({ actor, action: 'CHANGE_REQUEST_CREATED', entityType: 'ChangeRequest', entityId: changeRequest.id, details: { documentId: document.id } });
     return changeRequest;
@@ -497,7 +504,7 @@ export class DocumentsService {
   async listChangeRequests(actor: AuthenticatedUser) {
     return this.prisma.changeRequest.findMany({
       where: actor.scope === 'PLATFORM_ADMIN' ? {} : { tenantId: actor.tenantId ?? '' },
-      include: { document: true, sourceVersion: true, requestedBy: true, reviewedBy: true },
+      include: { document: true, sourceVersion: true, requestedBy: { select: personSelect }, reviewedBy: { select: personSelect } },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -505,7 +512,7 @@ export class DocumentsService {
   async getChangeRequest(changeRequestId: string, actor: AuthenticatedUser) {
     const request = await this.prisma.changeRequest.findUnique({
       where: { id: changeRequestId },
-      include: { document: true, sourceVersion: true, requestedBy: true, reviewedBy: true },
+      include: { document: true, sourceVersion: true, requestedBy: { select: personSelect }, reviewedBy: { select: personSelect } },
     });
     if (!request) {
       throw new NotFoundException('Change request not found');
@@ -544,7 +551,7 @@ export class DocumentsService {
         reviewedById: reviewer.id,
         reviewedAt: new Date(),
       },
-      include: { document: true, requestedBy: true, reviewedBy: true },
+      include: { document: true, requestedBy: { select: personSelect }, reviewedBy: { select: personSelect } },
     });
     await this.auditLog.record({ actor, action: `CHANGE_REQUEST_${dto.decision}`, entityType: 'ChangeRequest', entityId: changeRequestId, details: { comment: dto.comment } });
     return reviewed;
@@ -674,7 +681,7 @@ export class DocumentsService {
           ...(actor.scope === 'PLATFORM_ADMIN' ? {} : { tenantId: actor.tenantId ?? '' }),
         },
       },
-      include: { document: { include: { tenant: true } }, periodicReviews: { orderBy: { reviewedAt: 'desc' }, take: 1 } },
+      include: { document: { include: { tenant: { select: tenantSelect } } }, periodicReviews: { orderBy: { reviewedAt: 'desc' }, take: 1 } },
       orderBy: { nextReviewDate: 'asc' },
     });
   }
