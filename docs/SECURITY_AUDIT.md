@@ -1,6 +1,6 @@
 # Quality ERP security and OWASP audit
 
-Audit date: 21 December 2026 · Last updated: 21 December 2026 (after security fixes, batch 1 and batch 2 part 1)
+Audit date: 21 December 2026 · Last updated: 21 December 2026 (after batch 1, batch 2 part 1, and SEC-06)
 
 > **Public version.** This repository is public, so this file gives full detail only for findings that are fixed. For findings still open, it names the issue, its severity, and the planned fix, but leaves out exact locations, evidence, and reproduction steps. Those details are kept in the private audit report. To report a security problem, contact the repository owner privately rather than opening a public issue.
 
@@ -8,18 +8,18 @@ Audit date: 21 December 2026 · Last updated: 21 December 2026 (after security f
 
 The audit found 18 issues: 2 critical, 4 high, 7 medium, and 5 low. Access control held up: all 56 live attack tests passed, including attempts by one company to reach another company's data on 18 endpoints, and attempts by lower roles to perform admin actions.
 
-Current status, after [PR #13](https://github.com/HamzaKhan1998/ERP/pull/13) (batch 1) and [PR #15](https://github.com/HamzaKhan1998/ERP/pull/15) (batch 2, part 1):
+Current status, after [PR #13](https://github.com/HamzaKhan1998/ERP/pull/13) (batch 1), [PR #15](https://github.com/HamzaKhan1998/ERP/pull/15) (batch 2, part 1), and [PR #16](https://github.com/HamzaKhan1998/ERP/pull/16) (SEC-06):
 
 | Status | Count | Findings |
 | --- | --- | --- |
-| Fixed | 13 | SEC-01, SEC-02, SEC-03, SEC-04, SEC-07, SEC-08, SEC-09, SEC-11, SEC-14, SEC-15, SEC-16, SEC-17, SEC-18 |
+| Fixed | 14 | SEC-01, SEC-02, SEC-03, SEC-04, SEC-06, SEC-07, SEC-08, SEC-09, SEC-11, SEC-14, SEC-15, SEC-16, SEC-17, SEC-18 |
 | In progress | 2 | SEC-12, SEC-13 (first part fixed, rest planned) |
-| Open | 3 | SEC-05, SEC-06, SEC-10 |
+| Open | 2 | SEC-05, SEC-10 |
 
 - **Both critical issues are fixed:** the frontend now reports no known vulnerabilities, and the backend's production dependencies are patched. Three high advisories remain in Prisma's command-line tooling, which runs only at build time; npm's only offered fix is a breaking downgrade, so they are accepted until Prisma ships a fix.
 - **Not yet ready for real customers:** batch 2 (below) must be done before a first client signs in.
 
-`backend/test/security/` holds 112 checks that rerun the attacks behind every fixed finding, plus the isolation, role, token, injection, and file tests that passed. See its README; run it only against a throwaway database. It also runs on every pull request in GitHub Actions.
+`backend/test/security/` holds 132 checks that rerun the attacks behind every fixed finding, plus the isolation, role, token, injection, and file tests that passed. See its README; run it only against a throwaway database. It also runs on every pull request in GitHub Actions.
 
 ## Scope and method
 
@@ -41,6 +41,7 @@ Not covered: a deployed environment (none exists yet), network and host hardenin
 | SEC-02 | Critical | Backend dependencies carried 2 critical and 9 high advisories (`proxy-addr`, `cross-spawn`, `multer`, `body-parser`, `fast-uri`) | A03, API4 | `npm audit --omit=dev`: 13 vulnerable packages | `npm audit fix`; `@nestjs/platform-express` 11.2.14 (multer 2.5.0); Prisma 7.10.1. Three build-time Prisma tooling advisories accepted (see Summary) |
 | SEC-03 | High | No protection against password guessing | A07, API2, API4 | 30 wrong passwords for one account in 6.8 seconds, then the correct password was accepted | Account locks for 15 minutes after 5 wrong passwords, wherever they come from; one address is slowed after 5 failures for an email and blocked after 30 across emails; blocked attempts get HTTP 429 |
 | SEC-04 | High | Seeded demo accounts shared a default password published in this repository | A07, A02 | Every seeded account, including the Platform Admin, shared it | The seed refuses to run in production, needs a `SEED_PASSWORD` of 12+ characters, and refuses the old default; passwords removed from the readme; each seeded account must choose its own password at first sign-in, and the API refuses everything else until it does. Changing a password requires the current one (wrong guesses count towards the lockout) and signs out other sessions |
+| SEC-06 | High | Login tokens lived in browser `localStorage` for 8 hours with no Content-Security-Policy, no sign-out on the server, and no revocation | A07, A02 | Any script injected into the page could read the token; a copied token worked until it expired | Sessions live on the server; the browser holds a random token in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` and `__Host-` over HTTPS) that scripts cannot read, and only its hash is stored. Changes need a per-session CSRF token. Sign-out, "sign out everywhere", and password changes end sessions at once; sessions end after 8 hours or 2 idle hours. The frontend sends a nonce-based Content-Security-Policy, so only the app's own scripts run |
 | SEC-07 | Medium | CORS reflected any origin and allowed credentials | A02, API8 | `https://evil.example` was echoed back in `access-control-allow-origin` | Only origins listed in `CORS_ORIGINS` are allowed; `*` and malformed entries are refused; the backend will not start in production without the setting |
 | SEC-08 | Medium | No security headers; framework banners exposed | A02, API8 | No HSTS, CSP, frame protection, or `nosniff`; `X-Powered-By: Express` and `X-Powered-By: Next.js` | `helmet` on the API; Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy, and HSTS on the frontend; no `X-Powered-By` from either |
 | SEC-09 | Medium | Every employee could read the company's whole audit log | A01, API5 | A plain employee read every entry | Audit log limited to Platform Admins, Tenant Admins, and the Management Representative; the link and home-page panel are hidden for others |
@@ -65,7 +66,6 @@ Details are kept in the private audit report until each is fixed.
 | ID | Severity | Area | OWASP | Planned fix |
 | --- | --- | --- | --- | --- |
 | SEC-05 | High | A credential in the git history | A04, A02 | Rotate the credential (owner action) |
-| SEC-06 | High | Session token storage and revocation | A07, A02 | `HttpOnly` cookie sessions with CSRF protection, a nonce-based Content-Security-Policy, a logout endpoint, and token revocation (changing a password already ends other sessions) |
 | SEC-10 | Medium | Platform Admin access to company data | A01 | Support access that a Tenant Admin grants for a set time, visible to the customer; company-filtered audit log |
 
 ## OWASP coverage
@@ -77,12 +77,12 @@ At the time of the audit, seven of the ten OWASP Top 10:2025 categories had at l
 | Category | Findings | Status |
 | --- | --- | --- |
 | A01 Broken Access Control | SEC-09, SEC-10, SEC-14 | Company isolation and role checks held in every test; SEC-09 and SEC-14 fixed |
-| A02 Security Misconfiguration | SEC-04, SEC-05, SEC-06, SEC-07, SEC-08, SEC-16, SEC-17 | Seed passwords, CORS, headers, start script, and secret fallback fixed |
+| A02 Security Misconfiguration | SEC-04, SEC-05, SEC-06, SEC-07, SEC-08, SEC-16, SEC-17 | All fixed except SEC-05 (owner action) |
 | A03 Software Supply Chain Failures | SEC-01, SEC-02, SEC-18 | Dependencies patched; CI and Dependabot in place |
 | A04 Cryptographic Failures | SEC-05, SEC-16 | bcrypt (cost 12) and HS256 with a 32+ character production secret are sound; SEC-16 fixed |
 | A05 Injection | — | No issues: queries are parameterised, raw SQL uses bound values, operator objects are rejected, React escapes output |
 | A06 Insecure Design | — | No issues: workflow rules enforced on the server, row locks against races, server-assigned identifiers |
-| A07 Authentication Failures | SEC-03, SEC-04, SEC-06, SEC-11, SEC-15 | Throttling, lockout, enumeration, seed passwords, and email case fixed; session storage open |
+| A07 Authentication Failures | SEC-03, SEC-04, SEC-06, SEC-11, SEC-15 | All fixed |
 | A08 Software or Data Integrity Failures | SEC-13, SEC-18 | Download hardening and CI done; virus scanning open |
 | A09 Security Logging and Alerting Failures | SEC-12 | Sign-in logging done; alerting open |
 | A10 Mishandling of Exceptional Conditions | — | No issues: malformed input returns 400 without stack traces; database errors are mapped |
@@ -110,7 +110,7 @@ All 56 live attack tests passed; these controls should be kept as they are. They
 | --- | --- | --- |
 | Company isolation | One company's admin read, edited, submitted, approved, published, downloaded, or marked items on 18 of another company's endpoints; uploads and form records against its objects; 9 list views searched for its data | All refused (404 or 403); no foreign data in any list |
 | Role checks | Plain employee on member admin, platform console, publishing, approving, change-request review; Tenant Admin on platform console | All refused (403 or 409) |
-| Token integrity | `alg: none`, edited payload, expired token, a tenant user's token rewritten to Platform Admin scope | All refused (401); the database re-check on every request blocks scope forgery |
+| Token integrity | At the audit: `alg: none`, edited payload, expired token, a tenant user's token rewritten to Platform Admin scope. Since SEC-06: made-up, altered, expired, idle, and signed-out session cookies | All refused (401); the database re-check on every request blocks scope forgery |
 | Account changes take effect at once | Suspended users and companies, demoted admins | Access ends on the next request, not at token expiry |
 | Mass assignment | `isPlatformAdmin`, `tenantId`, `status` sent to the member update | Ignored by the request whitelist |
 | Password storage | Searched 9 responses for hashes | bcrypt with cost 12; hashes omitted from every query by default |
@@ -138,7 +138,7 @@ Each fix adds its attack to `backend/test/security/`, so a rerun proves it and g
 
 ### Batch 2: before a first client
 
-- [ ] SEC-06 · Cookie sessions with CSRF protection, nonce-based CSP, logout endpoint, token revocation
+- [x] SEC-06 · Cookie sessions with CSRF protection, nonce-based CSP, logout endpoint, session revocation
 - [ ] SEC-10 · Customer-granted, time-limited support access; company-filtered audit log
 - [ ] SEC-12 · Alerts on bursts of failed sign-ins (logging done)
 - [ ] SEC-13 · Virus scanning and object storage (download hardening done)

@@ -1,10 +1,10 @@
 import { Controller, Get, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/session-auth.guard.js';
 import { AuditLogService } from './audit-log.service.js';
 
 @Controller('audit-logs')
-@UseGuards(JwtAuthGuard)
+@UseGuards(SessionAuthGuard)
 export class AuditLogController {
   constructor(private readonly auditLogService: AuditLogService) {}
 

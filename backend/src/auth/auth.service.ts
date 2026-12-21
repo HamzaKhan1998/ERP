@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { ChangePasswordDto, PlatformLoginDto, TenantLoginDto } from './dto/login.dto.js';
 import { assertAcceptablePassword } from './password-policy.js';
-import type { AuthenticatedUser } from './guards/jwt-auth.guard.js';
+import type { AuthenticatedUser } from './guards/session-auth.guard.js';
+import { SESSION_LIFETIME_MS, hashSessionToken, newSecret } from './session-cookie.js';
 import { LOCKOUT_MS, LoginThrottleService, MAX_FAILURES_PER_ACCOUNT, tooManyAttempts } from './login-throttle.service.js';
 
 /**
@@ -15,6 +15,26 @@ import { LOCKOUT_MS, LoginThrottleService, MAX_FAILURES_PER_ACCOUNT, tooManyAtte
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync('no-account-has-this-password', 12);
 
 type Scope = 'TENANT_USER' | 'PLATFORM_ADMIN';
+
+/** A new session: the cookie value goes only into the Set-Cookie header, never into the response body. */
+export interface IssuedSession {
+  sessionToken: string;
+  body: { csrfToken: string; user: SessionProfile };
+}
+
+/** What the frontend learns about the signed-in user at sign-in (no secrets). */
+export interface SessionProfile {
+  id: string;
+  sub: string;
+  email: string;
+  name: string;
+  designation: string | null;
+  tenantId: string | null;
+  scope: Scope;
+  isTenantAdmin: boolean;
+  isPlatformAdmin: boolean;
+  mustChangePassword: boolean;
+}
 
 /** Where a sign-in attempt came from, for throttling and the audit log. */
 export interface LoginContext {
@@ -42,7 +62,6 @@ type LoginCandidate = {
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly jwt: JwtService,
     private readonly auditLog: AuditLogService,
     private readonly throttle: LoginThrottleService,
   ) {}
@@ -97,8 +116,9 @@ export class AuthService {
 
     this.throttle.recordSuccess(context.address, throttleKey);
     await this.prisma.user.update({ where: { id: user.id }, data: { failedLoginCount: 0, lockedUntil: null } });
+    const session = await this.startSession(user, scope, context);
     await this.recordAttempt(user, scope, 'LOGIN_SUCCEEDED', context);
-    return this.issueToken(user, scope);
+    return session;
   }
 
   private async countWrongPassword(user: LoginCandidate, scope: Scope, context: LoginContext) {
@@ -133,7 +153,7 @@ export class AuthService {
     });
   }
 
-  /** Profile of the signed-in user, read fresh from the database (used by the frontend header). */
+  /** Profile of the signed-in user, read fresh from the database, with the session's CSRF token. */
   async currentUser(actor: AuthenticatedUser) {
     const user = await this.prisma.user.findUnique({
       where: { id: actor.sub },
@@ -153,13 +173,33 @@ export class AuthService {
       isPlatformAdmin: user.isPlatformAdmin,
       mustChangePassword: user.mustChangePassword,
       tenant: user.tenant,
+      // A page loaded in a new tab gets the token it needs for changes from here.
+      csrfToken: actor.sessionId ? (await this.prisma.session.findUnique({ where: { id: actor.sessionId }, select: { csrfToken: true } }))?.csrfToken : undefined,
     };
+  }
+
+  /** Signs out this browser: the session stops working at once. */
+  async logout(actor: AuthenticatedUser) {
+    if (actor.sessionId) {
+      await this.prisma.session.updateMany({ where: { id: actor.sessionId, revokedAt: null }, data: { revokedAt: new Date() } });
+    }
+    await this.recordSessionEvent(actor, 'LOGGED_OUT');
+  }
+
+  /** Signs out every browser where this account is signed in, this one included. */
+  async logoutEverywhere(actor: AuthenticatedUser) {
+    const ended = await this.prisma.session.updateMany({ where: { userId: actor.sub, revokedAt: null }, data: { revokedAt: new Date() } });
+    await this.recordSessionEvent(actor, 'LOGGED_OUT_EVERYWHERE', { sessionsEnded: ended.count });
+  }
+
+  private recordSessionEvent(actor: AuthenticatedUser, action: string, details: Record<string, unknown> = {}) {
+    return this.auditLog.record({ actor, action, entityType: 'User', entityId: actor.sub, details: { ...details, scope: actor.scope } });
   }
 
   /**
    * Replaces the signed-in user's password. The current password is required (a wrong one counts
-   * towards the same 15-minute lockout as sign-in), other sessions are ended, and a new token is
-   * returned so this session continues.
+   * towards the same 15-minute lockout as sign-in). Every session of the account is ended, and
+   * this browser gets a new one so it stays signed in.
    */
   async changePassword(actor: AuthenticatedUser, dto: ChangePasswordDto, context: LoginContext) {
     const throttleKey = `password-change/${actor.sub}`;
@@ -183,7 +223,6 @@ export class AuthService {
     }
 
     this.throttle.recordSuccess(context.address, throttleKey);
-    // Tokens carry the time of the last password change, so every token issued before this one stops working.
     const changedAt = new Date();
     const updated = await this.prisma.user.update({
       where: { id: user.id },
@@ -196,35 +235,63 @@ export class AuthService {
         lockedUntil: null,
       },
     });
-    await this.recordAttempt(user, actor.scope, 'PASSWORD_CHANGED', context, { required: user.mustChangePassword });
-    return this.issueToken(updated, actor.scope);
+    const ended = await this.prisma.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: changedAt } });
+    await this.recordAttempt(user, actor.scope, 'PASSWORD_CHANGED', context, { required: user.mustChangePassword, sessionsEnded: ended.count });
+    return this.startSession(updated, actor.scope, context);
   }
 
-  private issueToken(user: {
-    id: string;
-    email: string;
-    name?: string;
-    designation?: string | null;
-    tenantId: string | null;
-    isTenantAdmin?: boolean;
-    isPlatformAdmin?: boolean;
-    mustChangePassword?: boolean;
-    passwordChangedAt?: Date | null;
-  }, scope: string) {
-    const payload = {
-      sub: user.id,
-      email: user.email,
-      tenantId: user.tenantId,
-      scope,
-      isTenantAdmin: user.isTenantAdmin ?? false,
-      isPlatformAdmin: user.isPlatformAdmin ?? false,
-    };
-
+  /** Creates a session row and returns the cookie value and the response body for the browser. */
+  private async startSession(
+    user: {
+      id: string;
+      email: string;
+      name: string;
+      designation: string | null;
+      tenantId: string | null;
+      isTenantAdmin: boolean;
+      isPlatformAdmin: boolean;
+      mustChangePassword: boolean;
+    },
+    scope: Scope,
+    context: LoginContext,
+  ): Promise<IssuedSession> {
+    const sessionToken = newSecret();
+    const csrfToken = newSecret();
+    const now = new Date();
+    // Housekeeping: drop this account's sessions that ended more than a day ago.
+    await this.prisma.session.deleteMany({
+      where: { userId: user.id, OR: [{ expiresAt: { lt: new Date(now.getTime() - 86_400_000) } }, { revokedAt: { lt: new Date(now.getTime() - 86_400_000) } }] },
+    });
+    await this.prisma.session.create({
+      data: {
+        tokenHash: hashSessionToken(sessionToken),
+        csrfToken,
+        userId: user.id,
+        scope,
+        createdAt: now,
+        lastSeenAt: now,
+        expiresAt: new Date(now.getTime() + SESSION_LIFETIME_MS),
+        address: context.address,
+        userAgent: context.userAgent?.slice(0, 200),
+      },
+    });
     return {
-      accessToken: this.jwt.sign({ ...payload, pwd: user.passwordChangedAt?.getTime() ?? 0 }),
-      // name and designation are not in the token; they let the frontend choose a landing page.
-      // mustChangePassword sends the user to the change-password page first.
-      user: { ...payload, name: user.name, designation: user.designation ?? null, mustChangePassword: user.mustChangePassword ?? false },
+      sessionToken,
+      body: {
+        csrfToken,
+        user: {
+          id: user.id,
+          sub: user.id,
+          email: user.email,
+          name: user.name,
+          designation: user.designation,
+          tenantId: user.tenantId,
+          scope,
+          isTenantAdmin: user.isTenantAdmin,
+          isPlatformAdmin: user.isPlatformAdmin,
+          mustChangePassword: user.mustChangePassword,
+        },
+      },
     };
   }
 }

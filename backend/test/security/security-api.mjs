@@ -14,23 +14,33 @@ const PASSWORD = process.env.SEED_PASSWORD;
 const out = { pass: 0, fail: [], notes: [] };
 const check = (name, ok, detail = '') => { if (ok) out.pass++; else { out.fail.push(`${name} :: ${detail}`); console.log('FAIL', name, detail); } };
 const note = (s) => { out.notes.push(s); console.log('NOTE', s); };
+// A signed-in session as these tests carry it: "<session cookie>|<CSRF token>". The browser keeps the
+// cookie (HttpOnly) and the app sends the CSRF token in the X-CSRF-Token header on changes.
+const auth = (session) => {
+  if (!session) return {};
+  const [cookie, csrf] = session.split('|');
+  return { cookie, 'x-csrf-token': csrf };
+};
+const sessionCookieOf = (res) => (res.headers.getSetCookie?.() ?? []).find((c) => c.startsWith('erp_session='));
 async function call(token, method, path, body, extraHeaders = {}, raw = false) {
-  const headers = { ...(token ? { authorization: `Bearer ${token}` } : {}), ...extraHeaders };
+  const headers = { ...auth(token), ...extraHeaders };
   let payload;
   if (raw) payload = body; else if (body !== undefined && method !== 'GET') { headers['content-type'] = 'application/json'; payload = JSON.stringify(body); }
   const res = await fetch(API + path, { method, headers, body: payload });
   const text = await res.text();
   let data; try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data, text, headers: res.headers };
+  const cookie = sessionCookieOf(res);
+  const session = cookie && data?.csrfToken ? `${cookie.split(';')[0]}|${data.csrfToken}` : undefined;
+  return { status: res.status, data, text, headers: res.headers, session, setCookie: cookie };
 }
 const db = new pg.Client({ connectionString: fs.readFileSync(new URL('../../.env', import.meta.url), 'utf8').match(/^DATABASE_URL=(.*)$/m)[1].replace(/"/g, '') });
 await db.connect();
-const login = async (email, subdomain = 'acme') => (await call(null, 'POST', '/auth/tenant/login', { subdomain, email, password: PASSWORD })).data.accessToken;
+const login = async (email, subdomain = 'acme') => (await call(null, 'POST', '/auth/tenant/login', { subdomain, email, password: PASSWORD })).session;
 const T = {
   admin: await login('tenant.admin@acme.com'), mr: await login('management.rep@acme.com'), ceo: await login('ceo@acme.com'),
   viewer: await login('viewer@acme.com'), op: await login('operator@acme.com'),
   gx: await login('admin@globex.com', 'globex'), gw: await login('worker@globex.com', 'globex'),
-  pa: (await call(null, 'POST', '/auth/platform/login', { email: 'hamzakhannaghar1998@gmail.com', password: PASSWORD })).data.accessToken,
+  pa: (await call(null, 'POST', '/auth/platform/login', { email: 'hamzakhannaghar1998@gmail.com', password: PASSWORD })).session,
 };
 for (const [k, v] of Object.entries(T)) if (!v) throw new Error('login failed ' + k);
 const id = async (email) => (await db.query('SELECT id FROM "User" WHERE email=$1', [email])).rows[0].id;
@@ -118,33 +128,61 @@ check('SEC-11 invite of another company\'s email gives a neutral message', newMe
 const sameMember = await call(T.admin, 'POST', '/tenant-admin/members', { email: 'ceo@acme.com', role: 'MEMBER', designation: 'x' });
 check('invite of an existing own member says so', sameMember.status === 409 && /already a member/.test(sameMember.data.message), sameMember.data.message);
 // Platform admin powers over customer data
-const paDl = await fetch(`${API}/files/${fileId}/download`, { headers: { authorization: `Bearer ${T.pa}` } });
+const paDl = await fetch(`${API}/files/${fileId}/download`, { headers: auth(T.pa) });
 if (paDl.status === 200) note('Platform Admin can download any company\'s evidence files');
 const paDoc = await call(T.pa, 'GET', `/documents/${docId}`);
 if (paDoc.status === 200) note('Platform Admin can read any company\'s documents');
 const paLog = await call(T.pa, 'GET', '/audit-logs');
 if (paLog.status === 200) note(`Platform Admin audit log view spans all companies (${paLog.data.length} entries)`);
 
-// ---------- A02 / A07 Authentication and tokens ----------
-const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const [h, p] = T.ceo.split('.');
-const claims = JSON.parse(Buffer.from(p, 'base64url').toString());
-note(`token claims: ${Object.keys(claims).join(', ')}; lifetime ${(claims.exp - claims.iat) / 3600} h; alg ${JSON.parse(Buffer.from(h, 'base64url')).alg}`);
-const none = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ ...claims, isTenantAdmin: true })}.`;
-check('alg=none token rejected', (await call(none, 'GET', '/auth/me')).status === 401);
-const tampered = `${h}.${b64({ ...claims, isTenantAdmin: true, tenantId: claims.tenantId })}.${T.ceo.split('.')[2]}`;
-check('tampered payload rejected', (await call(tampered, 'GET', '/tenant-admin/members')).status === 401);
-const sign = (payload, secret) => { const hd = b64({ alg: 'HS256', typ: 'JWT' }); const bd = b64(payload); return `${hd}.${bd}.${crypto.createHmac('sha256', secret).update(`${hd}.${bd}`).digest('base64url')}`; };
-const devForged = sign({ ...claims, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 }, 'development-only-change-this-secret');
-const devRes = await call(devForged, 'GET', '/auth/me');
-check('SEC-16 token forged with the published development secret rejected', devRes.status === 401, devRes.status);
-const expired = sign({ ...claims, iat: 1, exp: 2 }, 'development-only-change-this-secret');
-check('expired token rejected', (await call(expired, 'GET', '/auth/me')).status === 401);
-const crossScope = sign({ ...claims, scope: 'PLATFORM_ADMIN', isPlatformAdmin: true, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 }, 'development-only-change-this-secret');
-check('forged PLATFORM_ADMIN scope for a tenant user rejected (DB re-check)', (await call(crossScope, 'GET', '/platform-admin/tenants')).status !== 200);
-// Sign-out does not revoke
-const before = await call(T.ceo, 'GET', '/auth/me');
-note(`no server-side sign-out: a copied token stays valid until it expires (GET /auth/me -> ${before.status}); there is no logout endpoint`);
+// ---------- SEC-06 Sessions: HttpOnly cookie, CSRF token, server-side sign-out ----------
+const fresh = await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'qa.engineer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '203.0.113.200' });
+const cookieAttrs = (fresh.setCookie ?? '').toLowerCase();
+check('SEC-06 sign-in sets an HttpOnly, SameSite=Strict session cookie', fresh.status === 201 && /httponly/.test(cookieAttrs) && /samesite=strict/.test(cookieAttrs) && /path=\//.test(cookieAttrs), fresh.setCookie);
+check('SEC-06 the response body holds no session token, only the CSRF token and user', !('accessToken' in fresh.data) && typeof fresh.data.csrfToken === 'string' && fresh.data.csrfToken.length >= 40 && !fresh.text.includes(fresh.setCookie.split(';')[0].split('=')[1]), Object.keys(fresh.data).join(','));
+check('SEC-06 sign-in responses are not cached', fresh.headers.get('cache-control') === 'no-store', fresh.headers.get('cache-control'));
+const rawToken = fresh.session.split('|')[0].split('=')[1];
+const storedSession = (await db.query(`SELECT "tokenHash", "expiresAt" - "createdAt" AS lifetime FROM "Session" WHERE "tokenHash" = $1`, [crypto.createHash('sha256').update(rawToken).digest('hex')])).rows[0];
+const plainStored = Number((await db.query(`SELECT count(*) FROM "Session" WHERE "tokenHash" = $1`, [rawToken])).rows[0].count);
+check('SEC-06 only a hash of the session token is stored', Boolean(storedSession) && plainStored === 0);
+check('SEC-06 sessions last 8 hours at most', storedSession?.lifetime?.hours === 8, JSON.stringify(storedSession?.lifetime));
+check('SEC-06 no cookie -> 401', (await call(null, 'GET', '/auth/me')).status === 401);
+check('SEC-06 made-up session cookie -> 401', (await call(`erp_session=${'A'.repeat(43)}|x`, 'GET', '/auth/me')).status === 401);
+check('SEC-06 altered session cookie -> 401', (await call(`erp_session=${rawToken.slice(0, -2)}xx|x`, 'GET', '/auth/me')).status === 401);
+check('SEC-06 the old Bearer header is not accepted', (await call(null, 'GET', '/auth/me', undefined, { authorization: `Bearer ${rawToken}` })).status === 401);
+const freshCookie = fresh.session.split('|')[0];
+check('SEC-06 reading works without the CSRF header', (await call(null, 'GET', '/documents', undefined, { cookie: freshCookie })).status === 200);
+const noCsrf = await call(null, 'POST', '/findings', { source: 'NONCONFORMANCE', severity: 'MINOR', title: 'csrf', description: 'd' }, { cookie: freshCookie });
+check('SEC-06 a change without the CSRF header is refused', noCsrf.status === 403 && noCsrf.data.code === 'CSRF_TOKEN_INVALID', `${noCsrf.status} ${noCsrf.text.slice(0, 100)}`);
+const wrongCsrf = await call(null, 'POST', '/findings', { source: 'NONCONFORMANCE', severity: 'MINOR', title: 'csrf', description: 'd' }, { cookie: freshCookie, 'x-csrf-token': T.admin.split('|')[1] });
+check('SEC-06 another session\'s CSRF token is refused', wrongCsrf.status === 403 && wrongCsrf.data.code === 'CSRF_TOKEN_INVALID', wrongCsrf.status);
+const freshMe = await call(fresh.session, 'GET', '/auth/me');
+check('SEC-06 /auth/me returns the CSRF token for a newly opened tab', freshMe.status === 200 && freshMe.data.csrfToken === fresh.data.csrfToken);
+const preflightEvil = await fetch(`${API}/findings`, { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type,x-csrf-token' } });
+const preflightApp = await fetch(`${API}/findings`, { method: 'OPTIONS', headers: { origin: 'http://localhost:3001', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type,x-csrf-token' } });
+check('SEC-06 other websites cannot send the CSRF header; the app can', !preflightEvil.headers.get('access-control-allow-origin') && preflightApp.headers.get('access-control-allow-origin') === 'http://localhost:3001' && preflightApp.headers.get('access-control-allow-credentials') === 'true' && /x-csrf-token/i.test(preflightApp.headers.get('access-control-allow-headers') ?? ''));
+// Expiry and idle timeout
+const expiring = await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'qa.engineer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '203.0.113.201' });
+const expiringHash = crypto.createHash('sha256').update(expiring.session.split('|')[0].split('=')[1]).digest('hex');
+await db.query(`UPDATE "Session" SET "expiresAt" = now() - interval '1 minute' WHERE "tokenHash" = $1`, [expiringHash]);
+check('SEC-06 an expired session -> 401', (await call(expiring.session, 'GET', '/auth/me')).status === 401);
+const idle = await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'qa.engineer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '203.0.113.202' });
+const idleHash = crypto.createHash('sha256').update(idle.session.split('|')[0].split('=')[1]).digest('hex');
+await db.query(`UPDATE "Session" SET "lastSeenAt" = now() - interval '3 hours' WHERE "tokenHash" = $1`, [idleHash]);
+check('SEC-06 a session idle for over 2 hours -> 401', (await call(idle.session, 'GET', '/auth/me')).status === 401);
+// Sign-out
+const logoutNoCsrf = await call(null, 'POST', '/auth/logout', undefined, { cookie: freshCookie });
+check('SEC-06 sign-out needs the CSRF token too', logoutNoCsrf.status === 403);
+const logout = await call(fresh.session, 'POST', '/auth/logout');
+check('SEC-06 sign-out ends the session and clears the cookie', logout.status === 204 && /erp_session=;/.test(logout.headers.get('set-cookie') ?? '') && (await call(fresh.session, 'GET', '/auth/me')).status === 401, `${logout.status} ${logout.headers.get('set-cookie')}`);
+check('SEC-06 a copied cookie stops working after sign-out', (await call(null, 'GET', '/documents', undefined, { cookie: freshCookie })).status === 401);
+const deviceA = (await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'qa.engineer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '203.0.113.203' })).session;
+const deviceB = (await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'qa.engineer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '203.0.113.204' })).session;
+const everywhere = await call(deviceA, 'POST', '/auth/logout-all');
+check('SEC-06 "sign out everywhere" ends every session of the account', everywhere.status === 204 && (await call(deviceA, 'GET', '/auth/me')).status === 401 && (await call(deviceB, 'GET', '/auth/me')).status === 401);
+const sessionEvents = (await db.query(`SELECT action FROM "AuditLog" WHERE action IN ('LOGGED_OUT', 'LOGGED_OUT_EVERYWHERE')`)).rows.map((row) => row.action);
+check('SEC-06 sign-outs are in the audit log', sessionEvents.includes('LOGGED_OUT') && sessionEvents.includes('LOGGED_OUT_EVERYWHERE'), JSON.stringify(sessionEvents));
+check('SEC-06 a tenant session cannot use the platform console', [401, 403].includes((await call(T.ceo, 'GET', '/platform-admin/tenants')).status));
 // Brute force / lockout (SEC-03), enumeration (SEC-11), sign-in logging (SEC-12). TRUST_PROXY=1 lets tests vary the address.
 const attempt = (email, password, ip, subdomain = 'acme') => call(null, 'POST', '/auth/tenant/login', { subdomain, email, password }, { 'x-forwarded-for': ip });
 const statuses = [];
@@ -180,7 +218,6 @@ const by = Object.fromEntries(signIns.map((r) => [r.action, r.n]));
 check('SEC-12 sign-in success, failure, block, and lockout are logged', by.LOGIN_SUCCEEDED > 0 && by.LOGIN_FAILED > 0 && by.LOGIN_BLOCKED > 0 && by.ACCOUNT_LOCKED >= 2, JSON.stringify(by));
 const failEntry = (await db.query(`SELECT details FROM "AuditLog" WHERE action='LOGIN_FAILED' ORDER BY "createdAt" DESC LIMIT 1`)).rows[0].details;
 check('SEC-12 failed sign-in records the address', typeof failEntry.address === 'string' && failEntry.address.length > 0, JSON.stringify(failEntry));
-note(`no server-side sign-out yet: a copied token stays valid until it expires, unless the password is changed (SEC-06)`);
 // Password hash leakage anywhere
 const bodies = [];
 for (const [t, p] of [[T.admin, '/tenant-admin/members'], [T.admin, `/documents/${docId}`], [T.admin, '/directory/people'], [T.admin, '/documents/approvals'], [T.pa, '/platform-admin/tenants'], [T.admin, '/auth/me'], [T.admin, '/findings'], [T.admin, '/audit-logs']]) bodies.push((await call(t, 'GET', p)).text);
@@ -199,6 +236,16 @@ const hdrs = Object.fromEntries((await fetch(API + '/')).headers);
 check('SEC-08 API sends security headers and no X-Powered-By', !hdrs['x-powered-by'] && hdrs['strict-transport-security'] && hdrs['x-content-type-options'] === 'nosniff' && hdrs['x-frame-options'] && hdrs['content-security-policy'], JSON.stringify(hdrs));
 { const fh = Object.fromEntries((await fetch(`${WEB}/login`)).headers);
   check('SEC-08 frontend sends CSP, frame, nosniff, HSTS headers and no X-Powered-By', !fh['x-powered-by'] && /frame-ancestors 'none'/.test(fh['content-security-policy'] ?? '') && /connect-src 'self' http:\/\/localhost:3000/.test(fh['content-security-policy'] ?? '') && fh['x-frame-options'] === 'DENY' && fh['x-content-type-options'] === 'nosniff' && fh['strict-transport-security'], JSON.stringify(fh)); }
+// SEC-06: scripts run only with a fresh per-request nonce; injected inline scripts do not.
+const pageA = await fetch(`${WEB}/login`);
+const pageB = await fetch(`${WEB}/login`);
+const cspA = pageA.headers.get('content-security-policy') ?? '';
+const nonceA = cspA.match(/'nonce-([^']+)'/)?.[1];
+const htmlA = await pageA.text();
+check('SEC-06 frontend CSP allows scripts only with a nonce (no unsafe-inline scripts)', Boolean(nonceA) && /script-src[^;]*'strict-dynamic'/.test(cspA) && !/script-src[^;]*'unsafe-inline'/.test(cspA), cspA);
+check('SEC-06 each page view gets a different nonce', nonceA !== (pageB.headers.get('content-security-policy') ?? '').match(/'nonce-([^']+)'/)?.[1]);
+const scriptTags = htmlA.match(/<script\b[^>]*>/g) ?? [];
+check('SEC-06 every script tag on the page carries the nonce', scriptTags.length > 0 && scriptTags.every((tag) => tag.includes(`nonce="${nonceA}"`)), `${scriptTags.length} tags; ${scriptTags.find((tag) => !tag.includes(`nonce="${nonceA}"`)) ?? ''}`);
 const bad = await call(T.admin, 'POST', '/findings', '{"source":', { 'content-type': 'application/json' }, true);
 check('malformed JSON gives 400 without stack trace', bad.status === 400 && !/at \w+ \(|node_modules/.test(bad.text), bad.status + ' ' + bad.text.slice(0, 120));
 const big = await call(T.admin, 'POST', '/findings', JSON.stringify({ source: 'NONCONFORMANCE', severity: 'MINOR', title: 't', description: 'x'.repeat(200_000) }), { 'content-type': 'application/json' }, true);
@@ -225,11 +272,11 @@ note(`form template with invalid nested field types -> ${badFields.status} ${bad
 // ---------- Files ----------
 const html = Buffer.from('%PDF-1.4\n<html><script>alert(document.domain)</script></html>');
 const poly = await up(T.admin, `/files/documents/${docId}`, html, 'application/pdf', 'poly.pdf');
-if (poly.status === 201) { const r = await fetch(`${API}/files/${poly.data.id}/download`, { headers: { authorization: `Bearer ${T.admin}` } }); check('SEC-13 downloads are nosniff, sandboxed attachments', r.headers.get('x-content-type-options') === 'nosniff' && /sandbox/.test(r.headers.get('content-security-policy') ?? '') && /^attachment/.test(r.headers.get('content-disposition') ?? ''), JSON.stringify(Object.fromEntries(r.headers))); }
+if (poly.status === 201) { const r = await fetch(`${API}/files/${poly.data.id}/download`, { headers: auth(T.admin) }); check('SEC-13 downloads are nosniff, sandboxed attachments', r.headers.get('x-content-type-options') === 'nosniff' && /sandbox/.test(r.headers.get('content-security-policy') ?? '') && /^attachment/.test(r.headers.get('content-disposition') ?? ''), JSON.stringify(Object.fromEntries(r.headers))); }
 const svg = await up(T.admin, `/files/documents/${docId}`, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'image/png', 'x.png');
 check('SVG disguised as PNG rejected', svg.status === 400, svg.status);
 const crlf = await up(T.admin, `/files/documents/${docId}`, pdf, 'application/pdf', 'a"\r\nSet-Cookie: x=1.pdf');
-if (crlf.status === 201) { const r = await fetch(`${API}/files/${crlf.data.id}/download`, { headers: { authorization: `Bearer ${T.admin}` } }); check('filename header injection neutralised', !r.headers.get('set-cookie'), r.headers.get('content-disposition')); }
+if (crlf.status === 201) { const r = await fetch(`${API}/files/${crlf.data.id}/download`, { headers: auth(T.admin) }); check('filename header injection neutralised', !r.headers.get('set-cookie'), r.headers.get('content-disposition')); }
 const trav = await up(T.admin, `/files/documents/${docId}`, pdf, 'application/pdf', '../../../../etc/passwd.pdf');
 check('path traversal filename stored safely', trav.status === 201 && !(await db.query('SELECT "storageKey" FROM "FileAsset" WHERE id=$1', [trav.data.id])).rows[0].storageKey.includes('..'), JSON.stringify(trav.data).slice(0, 160));
 check('SEC-14 upload response holds only what the page needs', trav.status === 201 && JSON.stringify(Object.keys(trav.data).sort()) === JSON.stringify(['createdAt', 'id', 'mimeType', 'originalName', 'sizeBytes', 'uploadStatus']), JSON.stringify(Object.keys(trav.data)));
@@ -310,7 +357,7 @@ const viewerFirst = T.viewer;
 await db.query(`UPDATE "User" SET "mustChangePassword" = true WHERE email = 'viewer@acme.com'`);
 const forcedLogin = await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'viewer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '198.51.100.160' });
 check('SEC-04 sign-in tells the app a password change is required', forcedLogin.status === 201 && forcedLogin.data.user?.mustChangePassword === true, `${forcedLogin.status} ${JSON.stringify(forcedLogin.data.user)}`);
-const forcedToken = forcedLogin.data.accessToken;
+const forcedToken = forcedLogin.session;
 const blockedCalls = [];
 for (const [m, path] of [['GET', '/documents'], ['GET', '/notifications'], ['POST', '/findings'], ['GET', '/directory/people']]) {
   const response = await call(forcedToken, m, path, m === 'POST' ? { source: 'NONCONFORMANCE', severity: 'MINOR', title: 't', description: 'd' } : undefined);
@@ -333,10 +380,10 @@ const rules = [
 for (const [name, response, message] of rules) check(`SEC-04 change refused: ${name}`, response.status === 400 && message.test(response.data.message), `${response.status} ${response.data.message}`);
 check('SEC-04 change-password needs a signed-in user', (await change(null, PASSWORD, NEW_PASSWORD)).status === 401);
 const changed = await change(forcedToken, PASSWORD, NEW_PASSWORD);
-check('SEC-04 password change succeeds and returns a new token', changed.status === 200 && typeof changed.data.accessToken === 'string' && changed.data.user?.mustChangePassword === false, `${changed.status} ${changed.text.slice(0, 120)}`);
-check('SEC-04 the new token works everywhere', (await call(changed.data.accessToken, 'GET', '/documents')).status === 200);
+check('SEC-04 password change succeeds and starts a new session', changed.status === 200 && typeof changed.session === 'string' && changed.session !== forcedToken && changed.data.user?.mustChangePassword === false, `${changed.status} ${changed.text.slice(0, 120)}`);
+check('SEC-04 the new session works everywhere', (await call(changed.session, 'GET', '/documents')).status === 200);
 const oldTokenAfter = await call(forcedToken, 'GET', '/auth/me');
-check('SEC-04 sessions from before the change are signed out', oldTokenAfter.status === 401 && /password was changed/.test(oldTokenAfter.data.message), `${oldTokenAfter.status} ${oldTokenAfter.data.message}`);
+check('SEC-04 sessions from before the change are signed out', oldTokenAfter.status === 401 && /session has ended/.test(oldTokenAfter.data.message), `${oldTokenAfter.status} ${oldTokenAfter.data.message}`);
 const viewerRow = (await db.query(`SELECT "mustChangePassword", "passwordChangedAt" FROM "User" WHERE email = 'viewer@acme.com'`)).rows[0];
 check('SEC-04 the requirement is cleared and the change time stored', viewerRow.mustChangePassword === false && viewerRow.passwordChangedAt !== null, JSON.stringify(viewerRow));
 check('SEC-04 the old password no longer signs in', (await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'viewer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '198.51.100.162' })).status === 401);
@@ -345,7 +392,7 @@ check('SEC-04 the new password signs in without a further change', newLogin.stat
 const changeLog = (await db.query(`SELECT details FROM "AuditLog" WHERE action = 'PASSWORD_CHANGED' ORDER BY "createdAt" DESC LIMIT 1`)).rows[0];
 check('SEC-04 the change is in the audit log', changeLog?.details?.required === true && typeof changeLog.details.address === 'string', JSON.stringify(changeLog));
 const guessStatuses = [];
-for (let i = 0; i < 6; i++) guessStatuses.push((await change(newLogin.data.accessToken, `guess-${i}`, `${PASSWORD}-other`, '198.51.100.170')).status);
+for (let i = 0; i < 6; i++) guessStatuses.push((await change(newLogin.session, `guess-${i}`, `${PASSWORD}-other`, '198.51.100.170')).status);
 const viewerLock = (await db.query(`SELECT "lockedUntil" IS NOT NULL AS locked FROM "User" WHERE email = 'viewer@acme.com'`)).rows[0];
 check('SEC-04 guessing the current password through change-password locks the account', guessStatuses.slice(0, 5).every((x) => x === 400) && guessStatuses[5] === 429 && viewerLock.locked, `${guessStatuses.join(',')} locked=${viewerLock.locked}`);
 

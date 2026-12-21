@@ -83,12 +83,10 @@ export async function recordApprovalDecision(
 }
 
 async function request(path: string, options: RequestInit = {}) {
-  const token = window.localStorage.getItem('erp_access_token');
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   });

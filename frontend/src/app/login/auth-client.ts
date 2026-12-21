@@ -1,4 +1,4 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+import { API_BASE_URL, storeSession } from '../lib/session';
 
 export async function loginTenant(data: {
   subdomain: string;
@@ -17,6 +17,8 @@ async function sendLogin(path: string, data: Record<string, string>) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
+    // The API answers with an HttpOnly session cookie, which the browser keeps only with this.
+    credentials: 'include',
   });
 
   const body = await response.json().catch(() => ({}));
@@ -24,6 +26,6 @@ async function sendLogin(path: string, data: Record<string, string>) {
     throw new Error(body.message || 'Unable to sign in');
   }
 
-  window.localStorage.setItem('erp_access_token', body.accessToken);
+  storeSession(body);
   return body;
 }

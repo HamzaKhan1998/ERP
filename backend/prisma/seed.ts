@@ -115,6 +115,11 @@ async function main() {
     },
   });
 
+  // The seeded passwords were just reset, so anyone still signed in to these accounts is signed out.
+  await prisma.session.deleteMany({
+    where: { user: { email: { in: ['hamzakhannaghar1998@gmail.com', 'tenant.admin@acme.com', 'ceo@acme.com', 'management.rep@acme.com'] } } },
+  });
+
   console.log(
     mustChangePassword
       ? 'Seeded local accounts with the password in SEED_PASSWORD. Each account must choose its own password at first sign-in.'

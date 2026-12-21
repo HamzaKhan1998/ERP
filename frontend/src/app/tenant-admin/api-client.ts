@@ -2,12 +2,10 @@
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
 
-// attaches the stored session token so tenant-admin routes pass JwtAuthGuard
+// The session cookie and CSRF token are added by the fetch wrapper in lib/session.ts.
 function authHeaders(): HeadersInit {
-  const token = window.localStorage.getItem('erp_access_token');
   return {
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 }
 

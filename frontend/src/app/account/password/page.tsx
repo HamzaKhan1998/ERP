@@ -4,13 +4,14 @@ import { useState } from 'react';
 import styles from './password.module.css';
 import {
   API_BASE_URL,
-  getToken,
   landingPathFor,
   safeNextPath,
-  storeToken,
+  signOut,
+  storeSession,
   useCurrentUser,
   useIsClient,
   useQueryParam,
+  useStoredUser,
 } from '../../lib/session';
 
 const MIN_LENGTH = 12;
@@ -21,6 +22,7 @@ const MIN_LENGTH = 12;
  */
 export default function ChangePasswordPage() {
   const isClient = useIsClient();
+  const stored = useStoredUser();
   const user = useCurrentUser();
   const next = safeNextPath(useQueryParam('next'));
   const [message, setMessage] = useState<string | null>(null);
@@ -42,7 +44,7 @@ export default function ChangePasswordPage() {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/change-password`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken() ?? ''}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       const body = await response.json().catch(() => ({}));
@@ -50,8 +52,8 @@ export default function ChangePasswordPage() {
         setMessage(typeof body.message === 'string' ? body.message : 'Your password could not be changed.');
         return;
       }
-      // The change signs out every other session; this one continues with the new token.
-      storeToken(body.accessToken);
+      // The change ends every session of the account; this browser continues with a new one.
+      storeSession(body);
       window.location.assign(next ?? landingPathFor(body.user));
     } catch {
       setMessage('The server could not be reached. Try again.');
@@ -61,7 +63,7 @@ export default function ChangePasswordPage() {
   }
 
   if (!isClient) return null;
-  if (!getToken()) {
+  if (!stored) {
     return (
       <main className={styles.page}>
         <section className={styles.card}>
@@ -106,6 +108,16 @@ export default function ChangePasswordPage() {
           {message && <p className={styles.error} role="alert">{message}</p>}
           <button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Change password'}</button>
         </form>
+
+        {!required && (
+          <div className={styles.devices}>
+            <h2>Signed in somewhere else?</h2>
+            <p>Sign out of every browser and device where your account is signed in, this one included.</p>
+            <button type="button" className={styles.secondary} onClick={() => void signOut(true)}>
+              Sign out everywhere
+            </button>
+          </div>
+        )}
       </section>
     </main>
   );

@@ -1,10 +1,10 @@
 import { Controller, Get, Param, Patch, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/session-auth.guard.js';
 import { TrainingService } from './training.service.js';
 
 @Controller('training')
-@UseGuards(JwtAuthGuard)
+@UseGuards(SessionAuthGuard)
 export class TrainingController {
   constructor(private readonly trainingService: TrainingService) {}
 

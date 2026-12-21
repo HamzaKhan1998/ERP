@@ -23,7 +23,7 @@ import {
   ReviewChangeRequestDto,
   UpdateProcedureDto,
 } from './dto/document.dto.js';
-import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedUser } from '../auth/guards/session-auth.guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 
 /** Statuses in which the Prepared By owner can still change and (re)submit a document. */

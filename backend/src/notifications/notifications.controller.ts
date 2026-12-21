@@ -1,10 +1,10 @@
 import { Controller, Get, Param, Patch, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/session-auth.guard.js';
 import { NotificationsService } from './notifications.service.js';
 
 @Controller('notifications')
-@UseGuards(JwtAuthGuard)
+@UseGuards(SessionAuthGuard)
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 

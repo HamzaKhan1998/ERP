@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import styles from './page.module.css';
 import { apiGet } from './lib/api';
 import type { MyQualityWork } from './quality/quality-client';
-import { SessionUser, canViewAuditLog, fetchCurrentUser, tokenClaims, useIsClient, useStoredToken } from './lib/session';
+import { SessionUser, canViewAuditLog, fetchCurrentUser, useIsClient, useStoredUser } from './lib/session';
 
 // ---- Data shapes (only the fields this page reads) ----
 
@@ -73,12 +73,12 @@ const isOverdue = (task: TrainingTask) => task.status !== 'COMPLETED' && task.du
 
 export default function HomePage() {
   const isClient = useIsClient();
-  const token = useStoredToken();
+  const stored = useStoredUser();
 
   // Render nothing until the browser has confirmed whether someone is signed in.
   if (!isClient) return <main className={styles.page} />;
-  if (!token) return <SignedOutHome />;
-  return <Dashboard key={token} token={token} />;
+  if (!stored) return <SignedOutHome />;
+  return <Dashboard key={`${stored.id ?? stored.email}/${stored.scope}`} claims={stored} />;
 }
 
 function SignedOutHome() {
@@ -126,8 +126,7 @@ interface PlatformData {
   activity: Section<AuditEntry[]>;
 }
 
-function Dashboard({ token }: { token: string }) {
-  const claims = useMemo(() => tokenClaims(token), [token]);
+function Dashboard({ claims }: { claims: SessionUser }) {
   const [profile, setProfile] = useState<SessionUser | null>(null);
   const [tenantData, setTenantData] = useState<TenantData | null>(null);
   const [platformData, setPlatformData] = useState<PlatformData | null>(null);
@@ -137,7 +136,7 @@ function Dashboard({ token }: { token: string }) {
     let cancelled = false;
     fetchCurrentUser()
       .then((user) => { if (!cancelled && user) setProfile(user); })
-      .catch(() => { /* Keep the token-based identity. */ });
+      .catch(() => { /* Keep the profile stored at sign-in. */ });
     return () => { cancelled = true; };
   }, []);
 
