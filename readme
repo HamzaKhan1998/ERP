@@ -8,7 +8,7 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ### Latest changes: security fixes, batch 1
 
-From the [security and OWASP audit](https://claude.ai/artifact/XAEFRrhRkj421s9CAWwDmc) (18 findings), the first batch is fixed:
+From the [security and OWASP audit](docs/SECURITY_AUDIT.md) (18 findings), the first batch is fixed. The audit file lists every finding with its status and the remaining batch 2 plan; findings still open are described only briefly there, because this repository is public.
 
 - **Dependencies (SEC-01, SEC-02):** Next.js upgraded to 16.5.3 and backend packages patched (NestJS platform 11.2.14, Prisma 7.10.1). The frontend reports no known vulnerabilities. Three advisories remain in Prisma's command-line tooling (`effect` via `@prisma/config`); they run only at build time, and npm's only offered fix is a breaking downgrade, so they are accepted until Prisma ships a fix.
 - **Sign-in protection (SEC-03, SEC-11, SEC-12):** after 5 wrong passwords an account is locked for 15 minutes, wherever the attempts come from; one address is also slowed after 5 failures for the same email and blocked after 30 failures across emails. Blocked attempts get HTTP 429 with the same message whether or not the account exists, and unknown emails take as long to reject as wrong passwords. Successful, failed, and blocked sign-ins and lockouts are written to the audit log with the address.
@@ -291,6 +291,10 @@ backend/prisma/
 
 prisma/
 └── schema.prisma                 Shared root Prisma schema (kept in step with backend/prisma)
+
+docs/
+├── PRD.md                        Gap analysis, form library research, and build plan
+└── SECURITY_AUDIT.md             Security and OWASP audit: findings, status, remediation plan
 ```
 
 The structure is organized around product domains. The CEO/MD approval experience is located under `frontend/src/app/documents/approvals/`, because approval is a document workflow rather than a separate organizational administration area.
@@ -1244,7 +1248,7 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 - Add department/HR training ownership and training evidence records
 - Add role-specific document permissions beyond approval assignment checks
 - Implement MFA, session management, and token revocation
-- Security audit batch 2: move sessions to HttpOnly cookies with a nonce-based Content-Security-Policy and a logout endpoint (SEC-06); customer-granted, time-limited Platform Admin support access (SEC-10); trim API responses to the fields each screen uses (SEC-14); lower-case email addresses (SEC-15); CI running `npm audit` and the test suites (SEC-18); force a password change on first sign-in for seeded accounts
+- Security audit batch 2 (see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)): move sessions to HttpOnly cookies with a nonce-based Content-Security-Policy and a logout endpoint (SEC-06); customer-granted, time-limited Platform Admin support access (SEC-10); trim API responses to the fields each screen uses (SEC-14); lower-case email addresses (SEC-15); CI running `npm audit` and the test suites (SEC-18); force a password change on first sign-in for seeded accounts (SEC-04); alerts on bursts of failed sign-ins (SEC-12); virus scanning and object storage for uploads (SEC-13)
 - Implement role-based access control (RBAC)
 - Email reminders and escalation for overdue CAPAs and actions (overdue items are highlighted in the app only)
 - Audit report as a downloadable PDF (the audit page prints as the report today), and evidence attachments on checklist items and CAPA actions
@@ -1258,6 +1262,8 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 ## Future Product Direction and Competitive Readiness
 
 > The current gap analysis and build plan against the QMS market, ISO 9001:2026, and API Spec Q1 10th edition is in [docs/PRD.md](docs/PRD.md). It sets the build order (Phase 0 to Phase 3) that supersedes the **Recommended Next Build Sequence** below.
+>
+> The security and OWASP audit, with the status of each finding and the remediation plan, is in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md). Batch 2 of its fixes should be finished before a first client signs in.
 
 The long-term goal is to build a practical, multi-tenant Quality Management System and ERP platform for small and mid-sized organizations working with ISO and API standards. The product should prioritize clear workflows, tenant isolation, controlled documentation, and evidence of implementation rather than attempting to match large enterprise platforms feature-for-feature from the beginning.
 
