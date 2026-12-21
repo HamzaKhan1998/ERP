@@ -150,6 +150,7 @@ model Tenant {
 model User {
   id             String               @id @default(uuid())
   tenantId       String?
+  /// Always lower case (enforced by a database check); see normalize-email.ts.
   email          String               @unique
   name           String
   passwordHash   String?
@@ -157,6 +158,11 @@ model User {
   failedLoginCount Int                @default(0)
   /// Sign-in is refused until this time after too many wrong passwords.
   lockedUntil    DateTime?
+  /// Set for accounts whose password someone else chose (the seed); every API call except
+  /// changing the password is refused until the user picks their own.
+  mustChangePassword Boolean          @default(false)
+  /// Tokens issued before this time are refused, so changing a password signs out other sessions.
+  passwordChangedAt DateTime?
   designation    String?
   department     String?
   systemRole     String               @default("MEMBER")

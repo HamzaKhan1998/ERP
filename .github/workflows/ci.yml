@@ -1,0 +1,150 @@
+# Checks every pull request and every push to main: builds, lint, dependency audit, and the
+# API test suites (security, and audits/findings/CAPA) against a throwaway PostgreSQL database.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  backend:
+    name: Backend build, lint, unit tests, audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run build
+      - run: npm run lint:ci
+      - run: npm test
+      # Production dependencies only. Critical advisories fail the build; three high advisories in
+      # Prisma's build-time tooling are accepted until Prisma ships a fix (docs/SECURITY_AUDIT.md).
+      - name: npm audit (production dependencies)
+        run: |
+          npm audit --omit=dev || true
+          npm audit --omit=dev --audit-level=critical
+
+  frontend:
+    name: Frontend build, lint, audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx eslint src --max-warnings 0
+      # The build also type-checks.
+      - run: npm run build
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+  api-tests:
+    name: API tests (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [security, quality]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: erp_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Throwaway values for this job only; nothing here is used outside CI.
+      DATABASE_URL: postgresql://postgres:ci-only-password@localhost:5432/erp_ci
+      SEED_PASSWORD: ci-throwaway-seed-password
+      SEED_SKIP_PASSWORD_CHANGE: 'true'
+      QUALITY_TEST_DB: '1'
+      TRUST_PROXY: '1'
+      NEXT_PUBLIC_API_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Install and build the backend
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npm run build
+      # The test scripts read DATABASE_URL from backend/.env, as on a developer machine.
+      - name: Write backend/.env for the test database
+        working-directory: backend
+        run: |
+          {
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "JWT_SECRET=$(openssl rand -base64 48)"
+          } > .env
+      - name: Create the database and seed it
+        working-directory: backend
+        run: |
+          npx prisma migrate deploy
+          npm run db:seed
+      - name: Start the backend
+        working-directory: backend
+        run: |
+          nohup node dist/src/main > ../backend.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3000/ > /dev/null && exit 0; sleep 1; done
+          cat ../backend.log; exit 1
+      # The security suite also checks the frontend's security headers.
+      - name: Build and start the frontend
+        if: matrix.suite == 'security'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          nohup npx next start -p 3001 > ../frontend.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3001/login > /dev/null && exit 0; sleep 1; done
+          cat ../frontend.log; exit 1
+      - name: Add test companies and accounts
+        working-directory: backend
+        run: node test/quality/fixtures.mjs
+      - name: Run the ${{ matrix.suite }} suite
+        working-directory: backend
+        run: |
+          if [ "${{ matrix.suite }}" = security ]; then node test/security/security-api.mjs; else node test/quality/quality-api.mjs; fi
+      - name: Server logs
+        if: failure()
+        run: |
+          echo '--- backend'; cat backend.log || true
+          echo '--- frontend'; cat frontend.log || true

@@ -436,7 +436,7 @@ await expect('over 10 MB', upload(T.op, si.id, Buffer.concat([pdf, Buffer.alloc(
 await expect('closed finding', upload(T.op, nc.id, pdf, 'application/pdf', 'late.pdf'), 409);
 await expect('unknown finding', upload(T.op, FAKE, pdf, 'application/pdf', 'x.pdf'), 404);
 await expect('other company finding', upload(T.gw, si.id, pdf, 'application/pdf', 'x.pdf'), 404);
-await expect('path-like filename is neutralised', upload(T.op, si.id, pdf, 'application/pdf', '../../etc/passwd.pdf'), 201, (f) => !f.originalName.includes('/') && !f.storageKey.includes('..'));
+await expect('path-like filename is neutralised', upload(T.op, si.id, pdf, 'application/pdf', '../../etc/passwd.pdf'), 201, (f) => !f.originalName.includes('/') && !('storageKey' in f));
 await expect('finding lists 3 files', call(T.op, 'GET', `/findings/${si.id}`), 200, (f) => f.files.length === 3);
 const dl = await fetch(`${API}/files/${pdfUp.id}/download`, { headers: { authorization: `Bearer ${T.ceo}` } });
 check('colleague downloads the PDF', dl.status === 200 && Buffer.from(await dl.arrayBuffer()).equals(pdf), dl.status);

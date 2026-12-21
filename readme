@@ -6,9 +6,20 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ## Current Implementation Status
 
-### Latest changes: security fixes, batch 1
+### Latest changes: security fixes, batch 2 (part 1)
 
-From the [security and OWASP audit](https://claude.ai/artifact/XAEFRrhRkj421s9CAWwDmc) (18 findings), the first batch is fixed:
+Four more findings from the [security and OWASP audit](docs/SECURITY_AUDIT.md) are fixed:
+
+- **Choose your own password (SEC-04).** Seeded accounts must choose their own password the first time they sign in: the app opens **Choose your own password**, and the API refuses every other request (403 `PASSWORD_CHANGE_REQUIRED`) until they do. Everyone can change their password from **Password** in the header. The current password is required (wrong guesses count towards the 15-minute lockout), the new one must be at least 12 characters, different from the current one, and not a published password. Changing a password signs out every other session; the change is recorded in the audit log.
+- **Email addresses ignore letter case (SEC-15).** `Bob@x.com` and `bob@x.com` are the same account: emails are stored in lower case, sign-in, invitations, and document assignees accept any case, and the database refuses mixed-case values. The migration lowers existing addresses and stops with a message if two accounts differ only by case.
+- **Smaller API responses (SEC-14).** Documents, change requests, form records, and the platform console return a short summary of each person (name, email, designation) instead of whole user rows; uploads return only what the page needs. Storage paths and sign-in counters are never returned.
+- **Automatic checks on every pull request (SEC-18).** GitHub Actions (`.github/workflows/ci.yml`) builds and lints both apps, runs the unit tests, fails on critical (backend) or high (frontend) production advisories, and runs the security and audit/CAPA API suites against a throwaway PostgreSQL database. Dependabot (`.github/dependabot.yml`) opens weekly update pull requests.
+- **For local testing:** set `SEED_SKIP_PASSWORD_CHANGE=true` in `backend/.env` before seeding a throwaway test database, or the test suites will be asked to change passwords. Leave it unset otherwise.
+- `backend/test/security/` now holds 112 checks, including every read endpoint scanned for secrets, storage paths, and whole user rows.
+
+### Earlier changes: security fixes, batch 1
+
+From the [security and OWASP audit](docs/SECURITY_AUDIT.md) (18 findings), the first batch is fixed. The audit file lists every finding with its status and the remaining batch 2 plan; findings still open are described only briefly there, because this repository is public.
 
 - **Dependencies (SEC-01, SEC-02):** Next.js upgraded to 16.5.3 and backend packages patched (NestJS platform 11.2.14, Prisma 7.10.1). The frontend reports no known vulnerabilities. Three advisories remain in Prisma's command-line tooling (`effect` via `@prisma/config`); they run only at build time, and npm's only offered fix is a breaking downgrade, so they are accepted until Prisma ships a fix.
 - **Sign-in protection (SEC-03, SEC-11, SEC-12):** after 5 wrong passwords an account is locked for 15 minutes, wherever the attempts come from; one address is also slowed after 5 failures for the same email and blocked after 30 failures across emails. Blocked attempts get HTTP 429 with the same message whether or not the account exists, and unknown emails take as long to reject as wrong passwords. Successful, failed, and blocked sign-ins and lockouts are written to the audit log with the address.
@@ -137,6 +148,7 @@ New form templates are created at revision 1 in `DRAFT` and become `CURRENT` whe
 - `backend/prisma/migrations/20261207120000_add_review_stage_and_form_approval/migration.sql` (adds the `PENDING_REVIEW` document status, `ApprovalDecision.stage`, `Document.createdById`, and who submitted a form revision and when)
 - `backend/prisma/migrations/20261208100000_add_audits_findings_capa/migration.sql` (adds `Audit`, `AuditTeamMember`, `AuditChecklistItem`, `Finding`, `Capa`, `CapaAction`, `FileAsset.findingId`, and the `QUALITY_AUDIT` and `CAPA` notification types)
 - `backend/prisma/migrations/20261221100000_add_login_lockout/migration.sql` (adds `User.failedLoginCount` and `User.lockedUntil` for sign-in lockout)
+- `backend/prisma/migrations/20261221140000_lowercase_emails_password_change/migration.sql` (lowers existing email addresses and refuses mixed case; adds `User.mustChangePassword` and `User.passwordChangedAt`)
 
 The form-versioning migration is intentionally idempotent to safely recover from partial prior migration attempts. Apply pending migrations to a local database with:
 
@@ -259,12 +271,13 @@ frontend/src/app/
 ├── capa/                         Findings & CAPA register with Report a problem, and finding/CAPA page ([id]/)
 ├── quality/                      Shared types, labels, requests, and styles for the audit and CAPA pages
 ├── login/                        Tenant and Platform Admin login
+├── account/password/             Change password (required at first sign-in for seeded accounts)
 └── workspace/                    Notifications and training tasks
 
 backend/src/
 ├── audit-log/                    Audit history API
-├── auth/                         JWT login, current user (/auth/me), and authorization guards
-├── common/                       Error filter that maps database errors to 400/404/409
+├── auth/                         JWT login, current user (/auth/me), password change and rules, authorization guards
+├── common/                       Error filter that maps database errors to 400/404/409; email normalisation
 ├── directory/                    People directory for pickers (/directory/people)
 ├── documents/                    Documents, approvals, changes, and reviews
 ├── files/                        PDF/image upload and download
@@ -291,6 +304,14 @@ backend/prisma/
 
 prisma/
 └── schema.prisma                 Shared root Prisma schema (kept in step with backend/prisma)
+
+.github/
+├── workflows/ci.yml              Builds, lint, npm audit, and API test suites on every pull request
+└── dependabot.yml                Weekly dependency update pull requests
+
+docs/
+├── PRD.md                        Gap analysis, form library research, and build plan
+└── SECURITY_AUDIT.md             Security and OWASP audit: findings, status, remediation plan
 ```
 
 The structure is organized around product domains. The CEO/MD approval experience is located under `frontend/src/app/documents/approvals/`, because approval is a document workflow rather than a separate organizational administration area.
@@ -961,6 +982,8 @@ The backend authentication endpoints are:
 ```text
 POST /auth/tenant/login
 POST /auth/platform/login
+GET  /auth/me
+POST /auth/change-password   { currentPassword, newPassword } -> new token
 ```
 
 Successful requests return a signed JWT with a distinct scope: `TENANT_USER` or `PLATFORM_ADMIN`. Local development accounts can be created with the command below. The seed script reads `DATABASE_URL` and `SEED_PASSWORD` from `backend/.env`; a value set in the terminal takes precedence.
@@ -976,6 +999,8 @@ The seed creates the tenant **Acme Manufacturing** (subdomain `acme`) and these 
 - Tenant Admin: `tenant.admin@acme.com`, subdomain `acme`
 - Tenant CEO/MD approver: `ceo@acme.com`, subdomain `acme`
 - Management Representative: `management.rep@acme.com`, subdomain `acme` (can review Change Requests and complete periodic reviews)
+
+Each seeded account must choose its own password the first time it signs in. Running the seed again resets every seeded account to `SEED_PASSWORD` and asks for a new password again. On a throwaway database used only for the automated tests, set `SEED_SKIP_PASSWORD_CHANGE=true` to skip this.
 
 The seeded accounts are for local development only; never seed a production database. Production work still requires MFA, session management, secure secrets, refresh-token/revocation handling, and broader authorization coverage.
 
@@ -1244,7 +1269,8 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 - Add department/HR training ownership and training evidence records
 - Add role-specific document permissions beyond approval assignment checks
 - Implement MFA, session management, and token revocation
-- Security audit batch 2: move sessions to HttpOnly cookies with a nonce-based Content-Security-Policy and a logout endpoint (SEC-06); customer-granted, time-limited Platform Admin support access (SEC-10); trim API responses to the fields each screen uses (SEC-14); lower-case email addresses (SEC-15); CI running `npm audit` and the test suites (SEC-18); force a password change on first sign-in for seeded accounts
+- Security audit batch 2, rest (see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)): move sessions to HttpOnly cookies with a nonce-based Content-Security-Policy and a logout endpoint (SEC-06); customer-granted, time-limited Platform Admin support access (SEC-10); alerts on bursts of failed sign-ins (SEC-12); virus scanning and object storage for uploads (SEC-13)
+- Account activation for invited members: there is no email delivery or set-your-password link yet, so only seeded accounts can sign in
 - Implement role-based access control (RBAC)
 - Email reminders and escalation for overdue CAPAs and actions (overdue items are highlighted in the app only)
 - Audit report as a downloadable PDF (the audit page prints as the report today), and evidence attachments on checklist items and CAPA actions
@@ -1258,6 +1284,8 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 ## Future Product Direction and Competitive Readiness
 
 > The current gap analysis and build plan against the QMS market, ISO 9001:2026, and API Spec Q1 10th edition is in [docs/PRD.md](docs/PRD.md). It sets the build order (Phase 0 to Phase 3) that supersedes the **Recommended Next Build Sequence** below.
+>
+> The security and OWASP audit, with the status of each finding and the remediation plan, is in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md). Batch 2 of its fixes should be finished before a first client signs in.
 
 The long-term goal is to build a practical, multi-tenant Quality Management System and ERP platform for small and mid-sized organizations working with ISO and API standards. The product should prioritize clear workflows, tenant isolation, controlled documentation, and evidence of implementation rather than attempting to match large enterprise platforms feature-for-feature from the beginning.
 
@@ -1898,7 +1926,8 @@ Backend environment variables:
 | `CORS_ORIGINS` | In production | Comma-separated frontend origins allowed to call the API from a browser, e.g. `https://app.example.com`. Defaults to `http://localhost:3001` outside production. `*` and paths are refused. |
 | `TRUST_PROXY` | Behind a proxy | Set (for example `1`) when the backend runs behind a load balancer or reverse proxy, so sign-in throttling sees the client's address. Leave unset otherwise: it makes the backend trust `X-Forwarded-For`. |
 | `PORT` | No | Backend port (default `3000`) |
-| `SEED_PASSWORD` | To seed | Password for all seeded demo accounts, at least 12 characters. Required by `npm run db:seed`. |
+| `SEED_PASSWORD` | To seed | Password for all seeded demo accounts, at least 12 characters. Required by `npm run db:seed`. Each account must replace it at first sign-in. |
+| `SEED_SKIP_PASSWORD_CHANGE` | Test databases only | `true` lets seeded accounts keep `SEED_PASSWORD` without the first-sign-in change, for the automated test suites. Leave unset otherwise. |
 
 Put these in `backend/.env` (it is git-ignored). The backend, the seed script, and the Prisma CLI commands (`prisma generate`, `prisma migrate`) all read that file when they start. A variable set in the terminal takes precedence over the file. For example:
 

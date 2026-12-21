@@ -30,7 +30,11 @@ export class PlatformAdminService {
   async getTenant(id: string) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id },
-      include: { users: true, _count: { select: { documents: true, users: true } } },
+      include: {
+        // People in the company as the platform console shows them, not whole user rows.
+        users: { select: { id: true, name: true, email: true, designation: true, status: true, isTenantAdmin: true, createdAt: true } },
+        _count: { select: { documents: true, users: true } },
+      },
     });
     if (!tenant) throw new NotFoundException('Tenant not found');
     return tenant;

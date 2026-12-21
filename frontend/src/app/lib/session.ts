@@ -14,7 +14,20 @@ export interface SessionUser {
   scope: SessionScope;
   isTenantAdmin: boolean;
   isPlatformAdmin: boolean;
+  /** The account still has a password someone else chose; only the change-password page works. */
+  mustChangePassword?: boolean;
   tenant?: { name: string; subdomain: string } | null;
+}
+
+export const CHANGE_PASSWORD_PATH = '/account/password';
+
+/** Stores a new token, e.g. the one returned after changing the password. */
+export function storeToken(token: string) {
+  try {
+    window.localStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    // Storage unavailable: the session lasts until the page is reloaded.
+  }
 }
 
 export function getToken(): string | null {
@@ -75,14 +88,18 @@ export function landingPathFor(user: Pick<SessionUser, 'scope' | 'isTenantAdmin'
 
 /** Accepts a post-login redirect only if it is a path on this site. */
 export function safeNextPath(value: string | null): string | null {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/login')) return null;
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\') || value.startsWith('/login')) return null;
+  if (value.startsWith(CHANGE_PASSWORD_PATH)) return null;
   return value;
 }
 
 /** Where to go after signing in: back to the page that asked for sign-in, else the role's landing page. */
-export function postLoginPath(user: Pick<SessionUser, 'scope' | 'isTenantAdmin' | 'designation'>) {
+export function postLoginPath(user: Pick<SessionUser, 'scope' | 'isTenantAdmin' | 'designation' | 'mustChangePassword'>) {
   const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
-  return next ?? landingPathFor(user);
+  const destination = next ?? landingPathFor(user);
+  // Accounts with a password someone else chose must pick their own before anything else.
+  if (user.mustChangePassword) return `${CHANGE_PASSWORD_PATH}?${new URLSearchParams({ next: destination }).toString()}`;
+  return destination;
 }
 
 /** Message for the sign-in page when the user was sent there by the expiry handler. */
@@ -158,6 +175,18 @@ export function useSignInReason(): string | null {
 
 let expiryHandlerInstalled = false;
 let redirectingToSignIn = false;
+let redirectingToPasswordChange = false;
+
+/** The API refuses everything but the change-password call until the user picks their own password. */
+async function requiresPasswordChange(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  try {
+    const body = await response.clone().json();
+    return body?.code === 'PASSWORD_CHANGE_REQUIRED';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Sends the user to the sign-in page when any API call reports that the session
@@ -190,6 +219,15 @@ export function installSessionExpiryHandler() {
       // A full page load (not router.push) deliberately discards every page's in-memory state.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign(`${loginPathFor(scope)}?${params.toString()}`);
+    }
+
+    const onPasswordPage = window.location.pathname.startsWith(CHANGE_PASSWORD_PATH);
+    if (isApiCall && !onPasswordPage && !onLoginPage && !redirectingToPasswordChange && (await requiresPasswordChange(response))) {
+      redirectingToPasswordChange = true;
+      const params = new URLSearchParams({ next: window.location.pathname + window.location.search });
+      // A full page load, as above, so no page keeps running with refused requests.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign(`${CHANGE_PASSWORD_PATH}?${params.toString()}`);
     }
     return response;
   };
