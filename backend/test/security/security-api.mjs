@@ -180,17 +180,13 @@ const by = Object.fromEntries(signIns.map((r) => [r.action, r.n]));
 check('SEC-12 sign-in success, failure, block, and lockout are logged', by.LOGIN_SUCCEEDED > 0 && by.LOGIN_FAILED > 0 && by.LOGIN_BLOCKED > 0 && by.ACCOUNT_LOCKED >= 2, JSON.stringify(by));
 const failEntry = (await db.query(`SELECT details FROM "AuditLog" WHERE action='LOGIN_FAILED' ORDER BY "createdAt" DESC LIMIT 1`)).rows[0].details;
 check('SEC-12 failed sign-in records the address', typeof failEntry.address === 'string' && failEntry.address.length > 0, JSON.stringify(failEntry));
-note(`no server-side sign-out yet: a copied token stays valid until it expires (SEC-06, batch 2)`);
-note(`11 seeded accounts now use SEED_PASSWORD; ChangeMe123! is refused by the seed`);
+note(`no server-side sign-out yet: a copied token stays valid until it expires, unless the password is changed (SEC-06)`);
 // Password hash leakage anywhere
 const bodies = [];
 for (const [t, p] of [[T.admin, '/tenant-admin/members'], [T.admin, `/documents/${docId}`], [T.admin, '/directory/people'], [T.admin, '/documents/approvals'], [T.pa, '/platform-admin/tenants'], [T.admin, '/auth/me'], [T.admin, '/findings'], [T.admin, '/audit-logs']]) bodies.push((await call(t, 'GET', p)).text);
 const pt = (await call(T.pa, 'GET', '/platform-admin/tenants')).data;
 if (Array.isArray(pt) && pt[0]) bodies.push((await call(T.pa, 'GET', `/platform-admin/tenants/${pt[0].id}`)).text);
 check('no password hashes in any response', !bodies.some((b) => /\$2[aby]\$/.test(b) || b.includes('passwordHash')));
-const docText = bodies[1];
-const userFields = docText.match(/"user":\{[^}]*\}/)?.[0] ?? '';
-note(`document detail embeds full user rows: ${userFields.slice(0, 200)}`);
 
 // ---------- A05 Security misconfiguration ----------
 const root = await fetch(API + '/', { headers: { Origin: 'https://evil.example' } });
@@ -235,8 +231,8 @@ check('SVG disguised as PNG rejected', svg.status === 400, svg.status);
 const crlf = await up(T.admin, `/files/documents/${docId}`, pdf, 'application/pdf', 'a"\r\nSet-Cookie: x=1.pdf');
 if (crlf.status === 201) { const r = await fetch(`${API}/files/${crlf.data.id}/download`, { headers: { authorization: `Bearer ${T.admin}` } }); check('filename header injection neutralised', !r.headers.get('set-cookie'), r.headers.get('content-disposition')); }
 const trav = await up(T.admin, `/files/documents/${docId}`, pdf, 'application/pdf', '../../../../etc/passwd.pdf');
-check('path traversal filename stored safely', trav.status === 201 && !String(trav.data.storageKey ?? '').includes('..'), JSON.stringify(trav.data).slice(0, 160));
-if (trav.status === 201) note(`upload response includes storageKey=${trav.data.storageKey} and checksum fields (internal storage path exposed to clients)`);
+check('path traversal filename stored safely', trav.status === 201 && !(await db.query('SELECT "storageKey" FROM "FileAsset" WHERE id=$1', [trav.data.id])).rows[0].storageKey.includes('..'), JSON.stringify(trav.data).slice(0, 160));
+check('SEC-14 upload response holds only what the page needs', trav.status === 201 && JSON.stringify(Object.keys(trav.data).sort()) === JSON.stringify(['createdAt', 'id', 'mimeType', 'originalName', 'sizeBytes', 'uploadStatus']), JSON.stringify(Object.keys(trav.data)));
 
 // ---------- A09 Logging ----------
 const logActions = new Set((await db.query('SELECT DISTINCT action FROM "AuditLog"')).rows.map((r) => r.action));
@@ -247,6 +243,111 @@ for (let i = 0; i < 31; i++) stuff.push((await attempt(`user${i}@acme.com`, 'x',
 check('SEC-03 one address is blocked after 30 failures across emails', stuff.slice(0, 30).every((x) => x === 401) && stuff[30] === 429, stuff.slice(-3).join(','));
 check('SEC-03 that block also stops a valid sign-in from the same address', (await attempt('tenant.admin@acme.com', PASSWORD, '203.0.113.99')).status === 429);
 check('SEC-03 other addresses are unaffected', (await attempt('tenant.admin@acme.com', PASSWORD, '203.0.113.100')).status === 201);
+
+// ---------- SEC-15 Email addresses are case-insensitive ----------
+const mixedLogin = await call(null, 'POST', '/auth/tenant/login', { subdomain: ' ACME ', email: '  Management.Rep@ACME.com ', password: PASSWORD }, { 'x-forwarded-for': '198.51.100.150' });
+check('SEC-15 sign-in works whatever the email\'s letter case', mixedLogin.status === 201 && mixedLogin.data.user?.email === 'management.rep@acme.com', `${mixedLogin.status} ${mixedLogin.data.user?.email}`);
+const mixedPa = await call(null, 'POST', '/auth/platform/login', { email: 'HamzaKhanNaghar1998@Gmail.com', password: PASSWORD }, { 'x-forwarded-for': '198.51.100.151' });
+check('SEC-15 Platform Admin sign-in works whatever the letter case', mixedPa.status === 201, mixedPa.status);
+const dupCase = await call(T.admin, 'POST', '/tenant-admin/members', { email: 'CEO@Acme.COM', role: 'MEMBER', designation: 'x' });
+check('SEC-15 inviting an existing member with different letter case is refused', dupCase.status === 409 && /already a member/.test(dupCase.data.message), `${dupCase.status} ${dupCase.data.message}`);
+const dupOther = await call(T.admin, 'POST', '/tenant-admin/members', { email: 'Admin@GLOBEX.com', role: 'MEMBER', designation: 'x' });
+check('SEC-15 another company\'s email in different case is refused neutrally', dupOther.status === 409 && !/already a member/.test(dupOther.data.message), `${dupOther.status} ${dupOther.data.message}`);
+const newMixed = await call(T.admin, 'POST', '/tenant-admin/members', { email: ' New.Person@Acme.COM ', role: 'MEMBER', designation: 'Inspector' });
+const storedMixed = (await db.query(`SELECT email FROM "User" WHERE lower(email) = 'new.person@acme.com'`)).rows.map((row) => row.email);
+check('SEC-15 new members are stored in lower case', newMixed.status === 201 && newMixed.data.email === 'new.person@acme.com' && storedMixed.join() === 'new.person@acme.com', `${newMixed.status} ${JSON.stringify(storedMixed)}`);
+const paAssign = await call(T.pa, 'POST', `/platform-admin/tenants/${(await db.query(`SELECT id FROM "Tenant" WHERE subdomain='globex'`)).rows[0].id}/admin`, { email: 'Tenant.Admin@ACME.com' });
+check('SEC-15 Platform Admin cannot assign another company\'s user by changing letter case', paAssign.status === 409 || paAssign.status === 404, `${paAssign.status} ${paAssign.text.slice(0, 120)}`);
+let checkRefused = false;
+try { await db.query(`INSERT INTO "User" (id, email, name, "updatedAt") VALUES (gen_random_uuid(), 'Mixed@Case.com', 'x', now())`); } catch (error) { checkRefused = /User_email_lowercase/.test(error.message); }
+check('SEC-15 the database refuses mixed-case email addresses', checkRefused);
+const upperProc = await call(T.admin, 'POST', '/documents/procedures', { title: 'Case test', controlNumber: 'QSP-SEC-15', versionLabel: 'Rev 0', revisionNumber: 1, effectiveDate: day(0), preparedByEmail: 'TENANT.ADMIN@acme.com', reviewedByEmail: 'Management.Rep@Acme.com', approvedByEmail: 'ceo@ACME.COM', purpose: 'p', scope: 's' });
+check('SEC-15 document assignees can be entered in any letter case', upperProc.status === 201, `${upperProc.status} ${upperProc.text.slice(0, 120)}`);
+// Put it in the Management Representative's approval queue so that response is scanned below.
+await call(T.admin, 'POST', `/documents/${upperProc.data.id ?? upperProc.data.document?.id}/submit`);
+
+// ---------- SEC-14 Responses carry only what screens need ----------
+const auditList = (await call(T.admin, 'GET', '/audits')).data;
+const templateList = (await call(T.admin, 'GET', '/forms/templates')).data;
+const scanned = [
+  [T.admin, '/documents'], [T.admin, `/documents/${docId}`], [T.mr, '/documents/approvals'], [T.admin, '/documents/change-requests'],
+  [T.admin, `/documents/change-requests/${crId}`], [T.admin, '/documents/periodic-reviews/due'], [T.admin, '/forms/templates'],
+  [T.admin, `/forms/templates/${tplId}`], [T.admin, '/forms/records'], [T.ceo, '/forms/approvals'], [T.admin, '/directory/people'],
+  [T.admin, '/notifications'], [T.admin, '/training/tasks'], [T.admin, '/findings'], [T.admin, `/findings/${finding.data.id}`],
+  [T.admin, '/audits'], [T.admin, '/quality/my-work'], [T.admin, '/tenant-admin/members'], [T.admin, `/tenant-admin/members/${U.viewer}`],
+  [T.admin, '/audit-logs'], [T.pa, '/platform-admin/tenants'], [T.pa, '/documents'],
+];
+if (Array.isArray(auditList) && auditList[0]) scanned.push([T.admin, `/audits/${auditList[0].id}`]);
+if (Array.isArray(templateList) && templateList[0]) scanned.push([T.admin, `/forms/templates/${templateList[0].id}`]);
+const ptList = (await call(T.pa, 'GET', '/platform-admin/tenants')).data;
+for (const tenant of Array.isArray(ptList) ? ptList : []) scanned.push([T.pa, `/platform-admin/tenants/${tenant.id}`]);
+const secretKeys = ['passwordHash', 'storageKey', 'failedLoginCount', 'lockedUntil', 'passwordChangedAt', 'mustChangePassword'];
+const userRowKeys = ['systemRole', 'isPlatformAdmin', 'tenantId'];
+const leaks = [];
+const walk = (value, path, where) => {
+  if (Array.isArray(value)) return value.forEach((item, index) => walk(item, `${path}[${index}]`, where));
+  if (!value || typeof value !== 'object') return;
+  for (const key of Object.keys(value)) if (secretKeys.includes(key)) leaks.push(`${where} ${path}.${key}`);
+  // A nested person (assignee, approver, uploader) should be a short summary, never a whole user row.
+  if (path !== '' && 'email' in value && userRowKeys.some((key) => key in value)) leaks.push(`${where} ${path} is a full user row`);
+  for (const [key, child] of Object.entries(value)) {
+    // Audit-log details are the record of what happened (e.g. when a lockout ends); they are for admins only.
+    if (where === '/audit-logs' && key === 'details') continue;
+    walk(child, `${path}.${key}`, where);
+  }
+};
+for (const [token, path] of scanned) {
+  const response = await call(token, 'GET', path);
+  if (response.status !== 200) { leaks.push(`${path} -> ${response.status}`); continue; }
+  walk(response.data, '', path.replace(/[0-9a-f-]{36}/g, ':id'));
+}
+check(`SEC-14 ${scanned.length} read endpoints return no secrets, storage paths, or whole user rows`, leaks.length === 0, leaks.slice(0, 8).join(' | '));
+const meBody = (await call(T.admin, 'GET', '/auth/me')).data;
+check('SEC-14 /auth/me gives the profile without sign-in counters', !('failedLoginCount' in meBody) && !('lockedUntil' in meBody) && !('passwordHash' in meBody) && meBody.mustChangePassword === false, JSON.stringify(Object.keys(meBody)));
+
+// ---------- SEC-04 Forced password change; changing a password ends other sessions ----------
+const viewerFirst = T.viewer;
+await db.query(`UPDATE "User" SET "mustChangePassword" = true WHERE email = 'viewer@acme.com'`);
+const forcedLogin = await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'viewer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '198.51.100.160' });
+check('SEC-04 sign-in tells the app a password change is required', forcedLogin.status === 201 && forcedLogin.data.user?.mustChangePassword === true, `${forcedLogin.status} ${JSON.stringify(forcedLogin.data.user)}`);
+const forcedToken = forcedLogin.data.accessToken;
+const blockedCalls = [];
+for (const [m, path] of [['GET', '/documents'], ['GET', '/notifications'], ['POST', '/findings'], ['GET', '/directory/people']]) {
+  const response = await call(forcedToken, m, path, m === 'POST' ? { source: 'NONCONFORMANCE', severity: 'MINOR', title: 't', description: 'd' } : undefined);
+  if (!(response.status === 403 && response.data.code === 'PASSWORD_CHANGE_REQUIRED')) blockedCalls.push(`${m} ${path} -> ${response.status}`);
+}
+check('SEC-04 every other API call is refused until the password is changed', blockedCalls.length === 0, blockedCalls.join(', '));
+check('SEC-04 an older token is refused too', (await call(viewerFirst, 'GET', '/documents')).status === 403);
+const meForced = await call(forcedToken, 'GET', '/auth/me');
+check('SEC-04 /auth/me still works and reports the requirement', meForced.status === 200 && meForced.data.mustChangePassword === true, `${meForced.status} ${meForced.data.mustChangePassword}`);
+const change = (token, currentPassword, newPassword, ip = '198.51.100.161') => call(token, 'POST', '/auth/change-password', { currentPassword, newPassword }, { 'x-forwarded-for': ip });
+const NEW_PASSWORD = `${PASSWORD}-viewer-new`;
+const rules = [
+  ['wrong current password', await change(forcedToken, 'not-my-password', NEW_PASSWORD), /current password is not correct/],
+  ['new password under 12 characters', await change(forcedToken, PASSWORD, 'short-pw'), /at least 12/],
+  ['new password of spaces', await change(forcedToken, PASSWORD, ' '.repeat(14)), /at least 12/],
+  ['new password the same as the current one', await change(forcedToken, PASSWORD, PASSWORD), /different/],
+  ['published password', await change(forcedToken, PASSWORD, 'ChangeMe123!'), /published/],
+  ['password over 72 bytes', await change(forcedToken, PASSWORD, 'é'.repeat(40)), /too long/],
+];
+for (const [name, response, message] of rules) check(`SEC-04 change refused: ${name}`, response.status === 400 && message.test(response.data.message), `${response.status} ${response.data.message}`);
+check('SEC-04 change-password needs a signed-in user', (await change(null, PASSWORD, NEW_PASSWORD)).status === 401);
+const changed = await change(forcedToken, PASSWORD, NEW_PASSWORD);
+check('SEC-04 password change succeeds and returns a new token', changed.status === 200 && typeof changed.data.accessToken === 'string' && changed.data.user?.mustChangePassword === false, `${changed.status} ${changed.text.slice(0, 120)}`);
+check('SEC-04 the new token works everywhere', (await call(changed.data.accessToken, 'GET', '/documents')).status === 200);
+const oldTokenAfter = await call(forcedToken, 'GET', '/auth/me');
+check('SEC-04 sessions from before the change are signed out', oldTokenAfter.status === 401 && /password was changed/.test(oldTokenAfter.data.message), `${oldTokenAfter.status} ${oldTokenAfter.data.message}`);
+const viewerRow = (await db.query(`SELECT "mustChangePassword", "passwordChangedAt" FROM "User" WHERE email = 'viewer@acme.com'`)).rows[0];
+check('SEC-04 the requirement is cleared and the change time stored', viewerRow.mustChangePassword === false && viewerRow.passwordChangedAt !== null, JSON.stringify(viewerRow));
+check('SEC-04 the old password no longer signs in', (await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'viewer@acme.com', password: PASSWORD }, { 'x-forwarded-for': '198.51.100.162' })).status === 401);
+const newLogin = await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: 'viewer@acme.com', password: NEW_PASSWORD }, { 'x-forwarded-for': '198.51.100.163' });
+check('SEC-04 the new password signs in without a further change', newLogin.status === 201 && newLogin.data.user?.mustChangePassword === false, newLogin.status);
+const changeLog = (await db.query(`SELECT details FROM "AuditLog" WHERE action = 'PASSWORD_CHANGED' ORDER BY "createdAt" DESC LIMIT 1`)).rows[0];
+check('SEC-04 the change is in the audit log', changeLog?.details?.required === true && typeof changeLog.details.address === 'string', JSON.stringify(changeLog));
+const guessStatuses = [];
+for (let i = 0; i < 6; i++) guessStatuses.push((await change(newLogin.data.accessToken, `guess-${i}`, `${PASSWORD}-other`, '198.51.100.170')).status);
+const viewerLock = (await db.query(`SELECT "lockedUntil" IS NOT NULL AS locked FROM "User" WHERE email = 'viewer@acme.com'`)).rows[0];
+check('SEC-04 guessing the current password through change-password locks the account', guessStatuses.slice(0, 5).every((x) => x === 400) && guessStatuses[5] === 429 && viewerLock.locked, `${guessStatuses.join(',')} locked=${viewerLock.locked}`);
 
 await db.end();
 console.log(`\n==== ${out.pass} passed, ${out.fail.length} failed ====`);

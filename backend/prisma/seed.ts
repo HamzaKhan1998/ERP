@@ -2,6 +2,7 @@ import { config } from 'dotenv';
 import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcrypt';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { PUBLISHED_PASSWORDS } from '../src/auth/password-policy.js';
 
 // Read backend/.env; variables already set in the shell win.
 config({ quiet: true });
@@ -15,8 +16,6 @@ const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString }),
 });
 
-/** Passwords that were published in this repository's history and must never be used again. */
-const PUBLISHED_PASSWORDS = new Set(['ChangeMe123!']);
 
 /**
  * The seed creates demo accounts, including a Platform Admin, all sharing one password. It refuses
@@ -37,9 +36,21 @@ function seedPassword(): string {
   return password;
 }
 
+/**
+ * Seeded accounts must choose their own password at first sign-in, because everyone who knows
+ * SEED_PASSWORD could otherwise use them. For automated tests on a throwaway database, set
+ * SEED_SKIP_PASSWORD_CHANGE=true to leave the seeded password in place.
+ */
+function seedRequiresPasswordChange(): boolean {
+  return process.env.SEED_SKIP_PASSWORD_CHANGE !== 'true';
+}
+
 async function main() {
   const password = seedPassword();
   const passwordHash = await bcrypt.hash(password, 12);
+  const mustChangePassword = seedRequiresPasswordChange();
+  // Re-seeding resets the password and clears any lockout.
+  const credentials = { passwordHash, mustChangePassword, passwordChangedAt: null, failedLoginCount: 0, lockedUntil: null };
 
   const tenant = await prisma.tenant.upsert({
     where: { slug: 'acme-manufacturing' },
@@ -54,11 +65,11 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'hamzakhannaghar1998@gmail.com' },
-    update: { passwordHash, status: 'ACTIVE', isPlatformAdmin: true },
+    update: { ...credentials, status: 'ACTIVE', isPlatformAdmin: true },
     create: {
       email: 'hamzakhannaghar1998@gmail.com',
       name: 'Hamza Khan',
-      passwordHash,
+      ...credentials,
       status: 'ACTIVE',
       isPlatformAdmin: true,
     },
@@ -66,12 +77,12 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'tenant.admin@acme.com' },
-    update: { tenantId: tenant.id, passwordHash, status: 'ACTIVE', isTenantAdmin: true },
+    update: { tenantId: tenant.id, ...credentials, status: 'ACTIVE', isTenantAdmin: true },
     create: {
       email: 'tenant.admin@acme.com',
       name: 'Acme Tenant Admin',
       designation: 'Departmental Head',
-      passwordHash,
+      ...credentials,
       status: 'ACTIVE',
       isTenantAdmin: true,
       tenantId: tenant.id,
@@ -80,12 +91,12 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'ceo@acme.com' },
-    update: { tenantId: tenant.id, passwordHash, status: 'ACTIVE' },
+    update: { tenantId: tenant.id, ...credentials, status: 'ACTIVE' },
     create: {
       email: 'ceo@acme.com',
       name: 'Acme Managing Director',
       designation: 'CEO / Managing Director',
-      passwordHash,
+      ...credentials,
       status: 'ACTIVE',
       tenantId: tenant.id,
     },
@@ -93,18 +104,22 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'management.rep@acme.com' },
-    update: { tenantId: tenant.id, passwordHash, status: 'ACTIVE', designation: 'Management Representative' },
+    update: { tenantId: tenant.id, ...credentials, status: 'ACTIVE', designation: 'Management Representative' },
     create: {
       email: 'management.rep@acme.com',
       name: 'Acme Management Representative',
       designation: 'Management Representative',
-      passwordHash,
+      ...credentials,
       status: 'ACTIVE',
       tenantId: tenant.id,
     },
   });
 
-  console.log('Seeded local authentication accounts. They use the password set in SEED_PASSWORD.');
+  console.log(
+    mustChangePassword
+      ? 'Seeded local accounts with the password in SEED_PASSWORD. Each account must choose its own password at first sign-in.'
+      : 'Seeded local accounts with the password in SEED_PASSWORD (SEED_SKIP_PASSWORD_CHANGE=true: no password change required).',
+  );
 }
 
 main()

@@ -7,7 +7,8 @@ clicks, numbering), evidence uploads, notifications, and the audit log.
 **Run only against a throwaway database.** The fixtures add a second company (`globex`) and extra
 Acme accounts, and the tests create audits, findings, and CAPAs.
 
-1. Point `backend/.env` `DATABASE_URL` at an empty database, apply migrations, and seed:
+1. Point `backend/.env` `DATABASE_URL` at an empty database, add `SEED_SKIP_PASSWORD_CHANGE=true` (so the
+   seeded accounts keep `SEED_PASSWORD`), apply migrations, and seed:
    `npx prisma migrate deploy && npm run db:seed`
 2. Start the backend (`npm run start`).
 3. From `backend/`:
@@ -18,3 +19,5 @@ Acme accounts, and the tests create audits, findings, and CAPAs.
    (PowerShell: `$env:QUALITY_TEST_DB=1; $env:SEED_PASSWORD='<your seed password>'; node test/quality/fixtures.mjs; node test/quality/quality-api.mjs`)
 
 The suite expects a freshly seeded database (reference numbers start at 001); reset it before re-running.
+
+The same suite runs on every pull request in GitHub Actions (`.github/workflows/ci.yml`).

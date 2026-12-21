@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import styles from './app-header.module.css';
 import {
+  CHANGE_PASSWORD_PATH,
   SessionUser,
   clearSession,
   installSessionExpiryHandler,
@@ -143,7 +144,8 @@ export function AppHeader() {
     window.location.assign(loginPathFor(scope));
   }
 
-  const entries = user ? visibleNav(user) : [];
+  // Until the user picks their own password, only the change-password page works.
+  const entries = user && !user.mustChangePassword ? visibleNav(user) : [];
   const current = activeHref(pathname, entries.flatMap((entry) => (isGroup(entry) ? entry.items : [entry])));
 
   return (
@@ -183,6 +185,7 @@ export function AppHeader() {
                 <strong>{user.name ?? user.email}</strong>
                 <small>{roleLabel(user)}</small>
               </span>
+              <Link className={styles.password} href={CHANGE_PASSWORD_PATH}>Password</Link>
               <button type="button" className={styles.signOut} onClick={signOut}>Sign out</button>
             </>
           ) : isClient ? (

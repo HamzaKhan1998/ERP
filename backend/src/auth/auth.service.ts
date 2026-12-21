@@ -1,9 +1,10 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
-import { PlatformLoginDto, TenantLoginDto } from './dto/login.dto.js';
+import { ChangePasswordDto, PlatformLoginDto, TenantLoginDto } from './dto/login.dto.js';
+import { assertAcceptablePassword } from './password-policy.js';
 import type { AuthenticatedUser } from './guards/jwt-auth.guard.js';
 import { LOCKOUT_MS, LoginThrottleService, MAX_FAILURES_PER_ACCOUNT, tooManyAttempts } from './login-throttle.service.js';
 
@@ -32,6 +33,8 @@ type LoginCandidate = {
   status: string;
   passwordHash: string | null;
   lockedUntil: Date | null;
+  mustChangePassword: boolean;
+  passwordChangedAt: Date | null;
   tenant?: { status: string } | null;
 };
 
@@ -50,7 +53,7 @@ export class AuthService {
       where: { email: dto.email, tenant: { subdomain: dto.subdomain } },
       include: { tenant: true },
       // Password hashes are omitted from queries by default (see PrismaService).
-      omit: { passwordHash: false },
+      omit: { passwordHash: false, lockedUntil: false, mustChangePassword: false, passwordChangedAt: false },
     });
     const eligible = Boolean(user && user.status === 'ACTIVE' && user.tenant && user.tenant.status !== 'SUSPENDED');
     return this.signIn(user, eligible, dto.password, 'TENANT_USER', `${dto.subdomain}/${dto.email}`, context, 'Invalid tenant credentials');
@@ -60,7 +63,7 @@ export class AuthService {
     this.throttle.assertAllowed(context.address, `platform/${dto.email}`);
     const user = await this.prisma.user.findFirst({
       where: { email: dto.email, isPlatformAdmin: true },
-      omit: { passwordHash: false },
+      omit: { passwordHash: false, lockedUntil: false, mustChangePassword: false, passwordChangedAt: false },
     });
     const eligible = Boolean(user && user.status === 'ACTIVE');
     return this.signIn(user, eligible, dto.password, 'PLATFORM_ADMIN', `platform/${dto.email}`, context, 'Invalid platform credentials');
@@ -135,6 +138,7 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { id: actor.sub },
       include: { tenant: { select: { name: true, subdomain: true } } },
+      omit: { mustChangePassword: false },
     });
     if (!user) {
       throw new UnauthorizedException('Account not found');
@@ -147,8 +151,53 @@ export class AuthService {
       scope: actor.scope,
       isTenantAdmin: user.isTenantAdmin,
       isPlatformAdmin: user.isPlatformAdmin,
+      mustChangePassword: user.mustChangePassword,
       tenant: user.tenant,
     };
+  }
+
+  /**
+   * Replaces the signed-in user's password. The current password is required (a wrong one counts
+   * towards the same 15-minute lockout as sign-in), other sessions are ended, and a new token is
+   * returned so this session continues.
+   */
+  async changePassword(actor: AuthenticatedUser, dto: ChangePasswordDto, context: LoginContext) {
+    const throttleKey = `password-change/${actor.sub}`;
+    this.throttle.assertAllowed(context.address, throttleKey);
+    const user = await this.prisma.user.findUnique({ where: { id: actor.sub }, omit: { passwordHash: false, lockedUntil: false, mustChangePassword: false, passwordChangedAt: false } });
+    if (!user) throw new UnauthorizedException('Account not found');
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      await this.recordAttempt(user, actor.scope, 'PASSWORD_CHANGE_BLOCKED', context);
+      throw tooManyAttempts();
+    }
+
+    const currentMatches = await bcrypt.compare(dto.currentPassword, user.passwordHash ?? DUMMY_PASSWORD_HASH);
+    if (!user.passwordHash || !currentMatches) {
+      this.throttle.recordFailure(context.address, throttleKey);
+      if (user.passwordHash) await this.countWrongPassword(user, actor.scope, context);
+      throw new BadRequestException('Your current password is not correct.');
+    }
+    assertAcceptablePassword(dto.newPassword);
+    if (await bcrypt.compare(dto.newPassword, user.passwordHash)) {
+      throw new BadRequestException('The new password must be different from your current password.');
+    }
+
+    this.throttle.recordSuccess(context.address, throttleKey);
+    // Tokens carry the time of the last password change, so every token issued before this one stops working.
+    const changedAt = new Date();
+    const updated = await this.prisma.user.update({
+      where: { id: user.id },
+      omit: { mustChangePassword: false, passwordChangedAt: false },
+      data: {
+        passwordHash: await bcrypt.hash(dto.newPassword, 12),
+        mustChangePassword: false,
+        passwordChangedAt: changedAt,
+        failedLoginCount: 0,
+        lockedUntil: null,
+      },
+    });
+    await this.recordAttempt(user, actor.scope, 'PASSWORD_CHANGED', context, { required: user.mustChangePassword });
+    return this.issueToken(updated, actor.scope);
   }
 
   private issueToken(user: {
@@ -159,6 +208,8 @@ export class AuthService {
     tenantId: string | null;
     isTenantAdmin?: boolean;
     isPlatformAdmin?: boolean;
+    mustChangePassword?: boolean;
+    passwordChangedAt?: Date | null;
   }, scope: string) {
     const payload = {
       sub: user.id,
@@ -170,9 +221,10 @@ export class AuthService {
     };
 
     return {
-      accessToken: this.jwt.sign(payload),
+      accessToken: this.jwt.sign({ ...payload, pwd: user.passwordChangedAt?.getTime() ?? 0 }),
       // name and designation are not in the token; they let the frontend choose a landing page.
-      user: { ...payload, name: user.name, designation: user.designation ?? null },
+      // mustChangePassword sends the user to the change-password page first.
+      user: { ...payload, name: user.name, designation: user.designation ?? null, mustChangePassword: user.mustChangePassword ?? false },
     };
   }
 }

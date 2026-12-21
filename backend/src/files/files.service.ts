@@ -2,11 +2,25 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { FileAssetModel } from '../../generated/prisma/models.js';
 import { FileAssetUploadStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+
+/**
+ * What an upload returns: enough for the page to list the file. The storage location, company,
+ * uploader, and checksums stay on the server (audit SEC-14).
+ */
+const uploadResponseSelect = {
+  id: true,
+  originalName: true,
+  mimeType: true,
+  sizeBytes: true,
+  uploadStatus: true,
+  createdAt: true,
+} as const;
+
+export type UploadedFile = { id: string; originalName: string; mimeType: string; sizeBytes: number; uploadStatus: FileAssetUploadStatus; createdAt: Date };
 
 const allowedMimeTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const blockedFileExtensions = new Set(['.exe', '.bat', '.cmd', '.com', '.dll', '.js', '.vbs', '.msi', '.ps1', '.scr']);
@@ -63,7 +77,7 @@ export class FilesService {
     file: Express.Multer.File,
     actor: AuthenticatedUser,
     versionId?: string,
-  ): Promise<FileAssetModel> {
+  ): Promise<UploadedFile> {
     this.validateIncomingFile(file);
 
     const document = await this.prisma.document.findUnique({ where: { id: documentId } });
@@ -85,6 +99,7 @@ export class FilesService {
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
 
     const created = await this.prisma.fileAsset.create({
+      select: uploadResponseSelect,
       data: {
         tenantId: document.tenantId,
         documentId,
@@ -132,7 +147,7 @@ export class FilesService {
     qualityRecordId: string,
     file: Express.Multer.File,
     actor: AuthenticatedUser,
-  ): Promise<FileAssetModel> {
+  ): Promise<UploadedFile> {
     this.validateIncomingFile(file);
 
     const record = await this.prisma.qualityRecord.findFirst({
@@ -150,6 +165,7 @@ export class FilesService {
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
 
     const created = await this.prisma.fileAsset.create({
+      select: uploadResponseSelect,
       data: {
         tenantId: record.tenantId,
         qualityRecordId,
@@ -196,7 +212,7 @@ export class FilesService {
   }
 
   /** Evidence for a finding (photo of a defect, complaint letter, supplier certificate). Anyone in the company, while it is open. */
-  async uploadForFinding(findingId: string, file: Express.Multer.File, actor: AuthenticatedUser): Promise<FileAssetModel> {
+  async uploadForFinding(findingId: string, file: Express.Multer.File, actor: AuthenticatedUser): Promise<UploadedFile> {
     this.validateIncomingFile(file);
 
     const finding = await this.prisma.finding.findFirst({ where: { id: findingId, tenantId: actor.tenantId ?? '' } });
@@ -210,6 +226,7 @@ export class FilesService {
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
 
     const created = await this.prisma.fileAsset.create({
+      select: uploadResponseSelect,
       data: {
         tenantId: finding.tenantId,
         findingId,
@@ -238,7 +255,7 @@ export class FilesService {
   }
 
   async getForDownload(fileId: string, actor: AuthenticatedUser) {
-    const file = await this.prisma.fileAsset.findUnique({ where: { id: fileId } });
+    const file = await this.prisma.fileAsset.findUnique({ where: { id: fileId }, omit: { storageKey: false } });
     if (!file) throw new NotFoundException('File not found');
     if (actor.scope !== 'PLATFORM_ADMIN' && file.tenantId !== actor.tenantId) throw new NotFoundException('File not found');
     if (file.uploadStatus !== FileAssetUploadStatus.ACTIVE) throw new ConflictException('File is not available for download');

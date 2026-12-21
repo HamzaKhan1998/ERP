@@ -4,10 +4,14 @@ import { PrismaClient } from '../../generated/prisma/client.js';
 
 /**
  * Columns Prisma never returns unless a query asks for them with
- * `omit: { column: false }`. Password hashes must not reach API responses,
- * which often include related users (assignments, approvals, requesters).
+ * `omit: { column: false }`. Password hashes and sign-in state must not reach API
+ * responses, which often include related users (assignments, approvals, requesters),
+ * and the storage location of uploaded files stays on the server.
  */
-const globalOmit = { user: { passwordHash: true } } as const;
+const globalOmit = {
+  user: { passwordHash: true, failedLoginCount: true, lockedUntil: true, mustChangePassword: true, passwordChangedAt: true },
+  fileAsset: { storageKey: true },
+} as const;
 
 type ClientOptions = { adapter: PrismaPg; omit: typeof globalOmit };
 
