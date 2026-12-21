@@ -6,6 +6,16 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ## Current Implementation Status
 
+### Where things stand (21 December 2026)
+
+| Area | Status |
+| --- | --- |
+| Core modules | Document control (4 levels, review and approval, change requests, periodic reviews), forms and quality records, training on release, audits, findings, and CAPA |
+| Security | 14 of 18 audit findings fixed ([docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)). Open: SEC-05 (change the local Postgres password; owner action), SEC-10 (time-limited Platform Admin support access), and the hosting-dependent parts of SEC-12 (alerts) and SEC-13 (virus scanning, object storage) |
+| Testing | Every pull request runs builds, lint, unit tests, `npm audit`, the 132-check security suite, and the 371-check audit and CAPA suite in GitHub Actions |
+| Blocking a first client | Invited members cannot sign in yet (no email or set-your-password link); no production hosting or backups; no role-based permissions; no PDF output. See Phase 0 in [docs/PRD.md](docs/PRD.md) |
+| Suggested next | Account activation for invited members, then hosting and backups |
+
 ### Latest changes: sign-in sessions in secure cookies (SEC-06)
 
 Logins no longer use a token that page scripts can read:
@@ -1279,14 +1289,14 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 ### Not Yet Completed
 
 - Create new revisions of an approved Level 4 form
-- Add invitation emails and account activation so invited members and Tenant Admins can set a password and sign in
+- Add invitation emails and account activation so invited members and Tenant Admins can set a password and sign in (today only seeded accounts can sign in)
 - Add malware scanning, retention dates, and legal holds for uploaded evidence
 - Add real email delivery for queued notifications
 - Add department/HR training ownership and training evidence records
 - Add role-specific document permissions beyond approval assignment checks
 - Implement MFA
-- Security audit batch 2, rest (see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)): customer-granted, time-limited Platform Admin support access (SEC-10); alerts on bursts of failed sign-ins (SEC-12); virus scanning and object storage for uploads (SEC-13)
-- Account activation for invited members: there is no email delivery or set-your-password link yet, so only seeded accounts can sign in
+- Security audit, remaining items (see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)): customer-granted, time-limited Platform Admin support access (SEC-10); alerts on bursts of failed sign-ins (SEC-12); virus scanning and object storage for uploads (SEC-13); rate limiting on the whole API
+- Change the local PostgreSQL password that appeared in the repository history (SEC-05; owner action)
 - Implement role-based access control (RBAC)
 - Email reminders and escalation for overdue CAPAs and actions (overdue items are highlighted in the app only)
 - Audit report as a downloadable PDF (the audit page prints as the report today), and evidence attachments on checklist items and CAPA actions
@@ -1301,7 +1311,7 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 
 > The current gap analysis and build plan against the QMS market, ISO 9001:2026, and API Spec Q1 10th edition is in [docs/PRD.md](docs/PRD.md). It sets the build order (Phase 0 to Phase 3) that supersedes the **Recommended Next Build Sequence** below.
 >
-> The security and OWASP audit, with the status of each finding and the remediation plan, is in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md). Batch 2 of its fixes should be finished before a first client signs in.
+> The security and OWASP audit, with the status of each finding and the remediation plan, is in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md). 14 of its 18 findings are fixed; SEC-10 should be finished before a first client signs in. The PRD's progress note (21 December 2026) shows how far Phase 0 has come.
 
 The long-term goal is to build a practical, multi-tenant Quality Management System and ERP platform for small and mid-sized organizations working with ISO and API standards. The product should prioritize clear workflows, tenant isolation, controlled documentation, and evidence of implementation rather than attempting to match large enterprise platforms feature-for-feature from the beginning.
 
