@@ -127,6 +127,14 @@ export function useCurrentUser(): SessionUser | null {
 }
 
 /** How a user is described under their name: their role or designation. */
+/**
+ * Who may read the audit log; the API enforces the same rule. The log records every user's
+ * actions, so it is limited to Platform Admins, Tenant Admins, and the Management Representative.
+ */
+export function canViewAuditLog(user: Pick<SessionUser, 'scope' | 'isTenantAdmin' | 'designation'> | null): boolean {
+  return Boolean(user && (user.scope === 'PLATFORM_ADMIN' || user.isTenantAdmin || user.designation === 'Management Representative'));
+}
+
 export function roleLabel(user: SessionUser): string {
   if (user.scope === 'PLATFORM_ADMIN') return 'Platform Admin';
   if (user.isTenantAdmin) return 'Tenant Admin';

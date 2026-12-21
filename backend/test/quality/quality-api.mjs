@@ -43,7 +43,7 @@ await db.connect();
 const count = async (table, where = 'true', params = []) => Number((await db.query(`SELECT count(*) FROM "${table}" WHERE ${where}`, params)).rows[0].count);
 
 const login = async (email, subdomain = 'acme') => {
-  const r = await call(null, 'POST', '/auth/tenant/login', { subdomain, email, password: 'ChangeMe123!' });
+  const r = await call(null, 'POST', '/auth/tenant/login', { subdomain, email, password: process.env.SEED_PASSWORD });
   if (!r.data.accessToken) throw new Error(`login failed for ${email}: ${JSON.stringify(r.data)}`);
   return r.data.accessToken;
 };
@@ -60,7 +60,7 @@ const T = {
   viewer: await login('viewer@acme.com'),
   gx: await login('admin@globex.com', 'globex'),
   gw: await login('worker@globex.com', 'globex'),
-  pa: (await call(null, 'POST', '/auth/platform/login', { email: 'hamzakhannaghar1998@gmail.com', password: 'ChangeMe123!' })).data.accessToken,
+  pa: (await call(null, 'POST', '/auth/platform/login', { email: 'hamzakhannaghar1998@gmail.com', password: process.env.SEED_PASSWORD })).data.accessToken,
 };
 const U = {
   admin: await idOf('tenant.admin@acme.com'), mr: await idOf('management.rep@acme.com'), ceo: await idOf('ceo@acme.com'),

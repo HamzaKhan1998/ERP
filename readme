@@ -6,7 +6,17 @@ This project is an ERP platform intended for ISO/API-style audit and compliance 
 
 ## Current Implementation Status
 
-### Latest changes: audits, findings, and CAPA
+### Latest changes: security fixes, batch 1
+
+From the [security and OWASP audit](https://claude.ai/artifact/XAEFRrhRkj421s9CAWwDmc) (18 findings), the first batch is fixed:
+
+- **Dependencies (SEC-01, SEC-02):** Next.js upgraded to 16.5.3 and backend packages patched (NestJS platform 11.2.14, Prisma 7.10.1). The frontend reports no known vulnerabilities. Three advisories remain in Prisma's command-line tooling (`effect` via `@prisma/config`); they run only at build time, and npm's only offered fix is a breaking downgrade, so they are accepted until Prisma ships a fix.
+- **Sign-in protection (SEC-03, SEC-11, SEC-12):** after 5 wrong passwords an account is locked for 15 minutes, wherever the attempts come from; one address is also slowed after 5 failures for the same email and blocked after 30 failures across emails. Blocked attempts get HTTP 429 with the same message whether or not the account exists, and unknown emails take as long to reject as wrong passwords. Successful, failed, and blocked sign-ins and lockouts are written to the audit log with the address.
+- **Configuration (SEC-04, SEC-07, SEC-08, SEC-16, SEC-17):** the seed refuses to run in production and needs a `SEED_PASSWORD` of at least 12 characters (the old published default is refused); CORS allows only the origins in `CORS_ORIGINS`; the API (helmet) and the frontend send security headers including a Content-Security-Policy, and neither sends `X-Powered-By`; without `JWT_SECRET` the backend uses a random secret for that run instead of a published one; `npm run start:prod` now starts the built app.
+- **Access (SEC-09, SEC-13):** the audit log is limited to Platform Admins, Tenant Admins, and the Management Representative; evidence downloads are sent with `nosniff` and a sandbox policy so a browser never runs them.
+- `backend/test/security/` holds 82 security checks covering all of the above plus company isolation, role checks, token tampering, injection, and file handling.
+
+### Earlier changes: audits, findings, and CAPA
 
 - **Audit programme** (Quality ▸ Audits). A Tenant Admin or the Management Representative plans internal, external (certification), supplier, and customer audits with scope, criteria, dates, a lead auditor, other auditors, and a checklist (an ISO 9001 starter set can be added and edited). The audit moves Planned → In progress → Report issued → Closed, or can be cancelled before it has findings. The audit team records a result for each checklist question (conforms, nonconformity, observation, not applicable) with notes and raises findings against questions. The report can only be issued once every question has a result and every nonconformity has a finding; the audit can only be closed once all of its findings are closed. Reported and closed audits can be printed as the audit report.
 - **One register for findings from four sources** (Quality ▸ Findings & CAPA): audit findings (`AF-`), nonconformances (`NC-`), customer complaints (`CC-`), and supplier issues (`SI-`), numbered per company and year. Anyone can **Report a problem** (also on the home page), naming the customer or supplier where relevant, linking a controlled document, and attaching PDFs or photos. Each finding has a severity: major, minor, or observation.
@@ -126,6 +136,7 @@ New form templates are created at revision 1 in `DRAFT` and become `CURRENT` whe
 - `backend/prisma/migrations/20261201000000_add_user_department/migration.sql` (adds `User.department`)
 - `backend/prisma/migrations/20261207120000_add_review_stage_and_form_approval/migration.sql` (adds the `PENDING_REVIEW` document status, `ApprovalDecision.stage`, `Document.createdById`, and who submitted a form revision and when)
 - `backend/prisma/migrations/20261208100000_add_audits_findings_capa/migration.sql` (adds `Audit`, `AuditTeamMember`, `AuditChecklistItem`, `Finding`, `Capa`, `CapaAction`, `FileAsset.findingId`, and the `QUALITY_AUDIT` and `CAPA` notification types)
+- `backend/prisma/migrations/20261221100000_add_login_lockout/migration.sql` (adds `User.failedLoginCount` and `User.lockedUntil` for sign-in lockout)
 
 The form-versioning migration is intentionally idempotent to safely recover from partial prior migration attempts. Apply pending migrations to a local database with:
 
@@ -261,6 +272,7 @@ backend/src/
 ├── notifications/                In-app release notifications API
 ├── training/                     Training tasks API
 ├── quality/                      Audits, findings, and CAPA API
+├── security/                     CORS origin rules
 ├── platform-admin/               Platform tenant-management API
 ├── tenant-admin/                 Tenant member management API
 ├── prisma/                       Prisma service and database access
@@ -270,6 +282,7 @@ backend/src/
 └── app.module.ts                 Root NestJS module
 
 backend/test/quality/             API edge-case tests for audits, findings, and CAPA (throwaway database only)
+backend/test/security/            Security tests: sign-in protection, isolation, headers, CORS (throwaway database only)
 
 backend/prisma/
 ├── schema.prisma                 Prisma schema used by the backend
@@ -957,14 +970,14 @@ cd backend
 npm run db:seed
 ```
 
-The seed creates the tenant **Acme Manufacturing** (subdomain `acme`) and these local accounts, all using `SEED_PASSWORD` (default `ChangeMe123!`):
+The seed creates the tenant **Acme Manufacturing** (subdomain `acme`) and these local accounts, all using the password you set in `SEED_PASSWORD` in `backend/.env` (at least 12 characters; there is no default, and the seed refuses to run with `NODE_ENV=production`):
 
 - Platform Admin: `hamzakhannaghar1998@gmail.com`
 - Tenant Admin: `tenant.admin@acme.com`, subdomain `acme`
 - Tenant CEO/MD approver: `ceo@acme.com`, subdomain `acme`
 - Management Representative: `management.rep@acme.com`, subdomain `acme` (can review Change Requests and complete periodic reviews)
 
-The seeded password is for local development only. Production work still requires MFA, session management, secure secrets, refresh-token/revocation handling, and broader authorization coverage.
+The seeded accounts are for local development only; never seed a production database. Production work still requires MFA, session management, secure secrets, refresh-token/revocation handling, and broader authorization coverage.
 
 ### Protected API Access
 
@@ -1231,6 +1244,7 @@ A *quality lead* is a Tenant Admin or a user whose designation is Management Rep
 - Add department/HR training ownership and training evidence records
 - Add role-specific document permissions beyond approval assignment checks
 - Implement MFA, session management, and token revocation
+- Security audit batch 2: move sessions to HttpOnly cookies with a nonce-based Content-Security-Policy and a logout endpoint (SEC-06); customer-granted, time-limited Platform Admin support access (SEC-10); trim API responses to the fields each screen uses (SEC-14); lower-case email addresses (SEC-15); CI running `npm audit` and the test suites (SEC-18); force a password change on first sign-in for seeded accounts
 - Implement role-based access control (RBAC)
 - Email reminders and escalation for overdue CAPAs and actions (overdue items are highlighted in the app only)
 - Audit report as a downloadable PDF (the audit page prints as the report today), and evidence attachments on checklist items and CAPA actions
@@ -1726,7 +1740,7 @@ Example requests (backend on port 3000):
 # Sign in as the seeded Tenant Admin and keep the token
 TOKEN=$(curl -s -X POST http://localhost:3000/auth/tenant/login \
   -H "Content-Type: application/json" \
-  -d '{"subdomain": "acme", "email": "tenant.admin@acme.com", "password": "ChangeMe123!"}' \
+  -d '{"subdomain": "acme", "email": "tenant.admin@acme.com", "password": "<your SEED_PASSWORD>"}' \
   | node -e 'process.stdin.on("data", d => console.log(JSON.parse(d).accessToken))')
 
 # Add a new member
@@ -1879,10 +1893,12 @@ Backend environment variables:
 | Variable | Required | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Yes | PostgreSQL connection string, e.g. `postgresql://postgres:<your-db-password>@localhost:5432/erp` |
-| `JWT_SECRET` | In production | Secret used to sign login tokens: a random value of at least 32 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. Without `NODE_ENV=production` it falls back to a development-only value, with a warning. |
-| `NODE_ENV` | In production | Set to `production` on any server. The backend then refuses to start without a strong `JWT_SECRET`. Leave unset on your own machine. |
+| `JWT_SECRET` | In production | Secret used to sign login tokens: a random value of at least 32 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. Without it (outside production) the backend uses a random secret for that run, so everyone signs in again after a restart; set it locally too if that is inconvenient. The old published development secret is refused everywhere. |
+| `NODE_ENV` | In production | Set to `production` on every server, staging included. The backend then refuses to start without a strong `JWT_SECRET` and an explicit `CORS_ORIGINS`. Leave unset on your own machine. |
+| `CORS_ORIGINS` | In production | Comma-separated frontend origins allowed to call the API from a browser, e.g. `https://app.example.com`. Defaults to `http://localhost:3001` outside production. `*` and paths are refused. |
+| `TRUST_PROXY` | Behind a proxy | Set (for example `1`) when the backend runs behind a load balancer or reverse proxy, so sign-in throttling sees the client's address. Leave unset otherwise: it makes the backend trust `X-Forwarded-For`. |
 | `PORT` | No | Backend port (default `3000`) |
-| `SEED_PASSWORD` | No | Password for seeded accounts (default `ChangeMe123!`) |
+| `SEED_PASSWORD` | To seed | Password for all seeded demo accounts, at least 12 characters. Required by `npm run db:seed`. |
 
 Put these in `backend/.env` (it is git-ignored). The backend, the seed script, and the Prisma CLI commands (`prisma generate`, `prisma migrate`) all read that file when they start. A variable set in the terminal takes precedence over the file. For example:
 

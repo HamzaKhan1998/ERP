@@ -29,7 +29,15 @@ export default function PlatformAdminPage() {
     finally { setLoading(false); }
   }
 
-  useEffect(() => { loadTenants(); }, []);
+  // First load: loading starts true, so nothing is set synchronously inside the effect.
+  useEffect(() => {
+    let active = true;
+    listTenants()
+      .then((items) => { if (active) setTenants(items); })
+      .catch((error) => { if (active) setNotice(error instanceof Error ? error.message : 'Tenants could not be loaded'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   const filteredTenants = useMemo(() => tenants.filter((tenant) => {
     const text = `${tenant.name} ${tenant.subdomain} ${tenant.users[0]?.email || ''}`.toLowerCase();

@@ -64,6 +64,9 @@ export class FilesController {
     stream.once('open', () => {
       response.setHeader('Content-Type', file.mimeType);
       response.setHeader('Content-Disposition', `attachment; filename="${file.originalName.replace(/["\\\r\n]/g, '')}"`);
+      // Never let a browser run or sniff stored evidence: treat it as the declared type, in a sandbox.
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      response.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
       stream.pipe(response);
     });
   }

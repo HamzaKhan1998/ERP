@@ -13,6 +13,7 @@ import {
   roleLabel,
   useCurrentUser,
   useIsClient,
+  canViewAuditLog,
 } from '../lib/session';
 
 // Install before any page runs its first request (child effects run before this component's).
@@ -58,7 +59,7 @@ const NAV: NavEntry[] = [
   },
   { href: '/forms', label: 'Forms', show: isTenantUser },
   { href: '/tenant-admin', label: 'Members', show: (user) => isTenantUser(user) && user.isTenantAdmin },
-  { href: '/audit-logs', label: 'Audit log', show: () => true },
+  { href: '/audit-logs', label: 'Audit log', show: canViewAuditLog },
 ];
 
 /** The entries this user can see; a group with no visible links is dropped. */
