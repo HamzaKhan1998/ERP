@@ -153,6 +153,10 @@ model User {
   email          String               @unique
   name           String
   passwordHash   String?
+  /// Consecutive wrong passwords since the last successful sign-in or lockout.
+  failedLoginCount Int                @default(0)
+  /// Sign-in is refused until this time after too many wrong passwords.
+  lockedUntil    DateTime?
   designation    String?
   department     String?
   systemRole     String               @default("MEMBER")

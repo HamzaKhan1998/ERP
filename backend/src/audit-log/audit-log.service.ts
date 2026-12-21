@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
@@ -28,7 +28,17 @@ export class AuditLogService {
     });
   }
 
-  listForActor(actor: AuthenticatedUser) {
+  /**
+   * The audit log records every user's actions, so only Platform Admins, Tenant Admins, and the
+   * Management Representative may read it (security audit SEC-09).
+   */
+  async listForActor(actor: AuthenticatedUser) {
+    if (actor.scope !== 'PLATFORM_ADMIN' && !actor.isTenantAdmin) {
+      const user = await this.prisma.user.findUnique({ where: { id: actor.sub }, select: { designation: true } });
+      if (user?.designation !== 'Management Representative') {
+        throw new ForbiddenException('Only a Tenant Admin or the Management Representative can view the audit log');
+      }
+    }
     return this.prisma.auditLog.findMany({
       where: actor.scope === 'PLATFORM_ADMIN' ? {} : { tenantId: actor.tenantId ?? '' },
       orderBy: { createdAt: 'desc' },

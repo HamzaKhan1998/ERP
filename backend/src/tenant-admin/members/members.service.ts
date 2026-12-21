@@ -36,8 +36,12 @@ export class MembersService {
   async createMember(actor: AuthenticatedUser, dto: CreateMemberDto): Promise<MemberResponseDto> {
     const tenantId = actor.tenantId as string;
     const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    if (existing?.tenantId === tenantId) {
+      throw new ConflictException('This person is already a member of your company');
+    }
     if (existing) {
-      throw new ConflictException('A user with this email already exists');
+      // Do not confirm that the address belongs to another company or to a Platform Admin.
+      throw new ConflictException('This email address cannot be added. Use a different address or contact support.');
     }
 
     const member = await this.prisma.user.create({

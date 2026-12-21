@@ -1,0 +1,253 @@
+// Live security tests against a local Quality ERP instance (fresh DB + fixtures). Prints PASS/FAIL and observations.
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+const require = createRequire(new URL('../../package.json', import.meta.url));
+const pg = require('pg');
+if (process.env.QUALITY_TEST_DB !== '1' || !process.env.SEED_PASSWORD) {
+  console.error('Refusing to run: this adds test data and locks accounts. Use a throwaway database, start the backend with TRUST_PROXY=1, and set QUALITY_TEST_DB=1 and SEED_PASSWORD.');
+  process.exit(1);
+}
+const API = process.env.API_URL ?? 'http://localhost:3000';
+const WEB = process.env.WEB_URL ?? 'http://localhost:3001';
+const PASSWORD = process.env.SEED_PASSWORD;
+const out = { pass: 0, fail: [], notes: [] };
+const check = (name, ok, detail = '') => { if (ok) out.pass++; else { out.fail.push(`${name} :: ${detail}`); console.log('FAIL', name, detail); } };
+const note = (s) => { out.notes.push(s); console.log('NOTE', s); };
+async function call(token, method, path, body, extraHeaders = {}, raw = false) {
+  const headers = { ...(token ? { authorization: `Bearer ${token}` } : {}), ...extraHeaders };
+  let payload;
+  if (raw) payload = body; else if (body !== undefined && method !== 'GET') { headers['content-type'] = 'application/json'; payload = JSON.stringify(body); }
+  const res = await fetch(API + path, { method, headers, body: payload });
+  const text = await res.text();
+  let data; try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data, text, headers: res.headers };
+}
+const db = new pg.Client({ connectionString: fs.readFileSync(new URL('../../.env', import.meta.url), 'utf8').match(/^DATABASE_URL=(.*)$/m)[1].replace(/"/g, '') });
+await db.connect();
+const login = async (email, subdomain = 'acme') => (await call(null, 'POST', '/auth/tenant/login', { subdomain, email, password: PASSWORD })).data.accessToken;
+const T = {
+  admin: await login('tenant.admin@acme.com'), mr: await login('management.rep@acme.com'), ceo: await login('ceo@acme.com'),
+  viewer: await login('viewer@acme.com'), op: await login('operator@acme.com'),
+  gx: await login('admin@globex.com', 'globex'), gw: await login('worker@globex.com', 'globex'),
+  pa: (await call(null, 'POST', '/auth/platform/login', { email: 'hamzakhannaghar1998@gmail.com', password: PASSWORD })).data.accessToken,
+};
+for (const [k, v] of Object.entries(T)) if (!v) throw new Error('login failed ' + k);
+const id = async (email) => (await db.query('SELECT id FROM "User" WHERE email=$1', [email])).rows[0].id;
+const U = { admin: await id('tenant.admin@acme.com'), mr: await id('management.rep@acme.com'), ceo: await id('ceo@acme.com'), viewer: await id('viewer@acme.com'), gx: await id('admin@globex.com') };
+const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+
+// ---------- Build Acme data ----------
+const proc = await call(T.admin, 'POST', '/documents/procedures', { title: 'Receiving <script>alert(1)</script>', controlNumber: 'QSP-SEC-01', versionLabel: 'Rev 0', revisionNumber: 1, effectiveDate: day(0), preparedByEmail: 'tenant.admin@acme.com', reviewedByEmail: 'management.rep@acme.com', approvedByEmail: 'ceo@acme.com', purpose: 'p', scope: 's' });
+if (proc.status !== 201) throw new Error('procedure ' + proc.text);
+const docId = proc.data.id ?? proc.data.document?.id;
+await call(T.admin, 'POST', `/documents/${docId}/submit`);
+const docFull = (await call(T.admin, 'GET', `/documents/${docId}`)).data;
+const versionId = docFull.versions[0].id;
+await call(T.mr, 'POST', `/documents/versions/${versionId}/decision`, { decision: 'APPROVED' });
+await call(T.ceo, 'POST', `/documents/versions/${versionId}/decision`, { decision: 'APPROVED' });
+const pub = await call(T.admin, 'POST', `/documents/versions/${versionId}/publish`, {});
+note(`setup publish -> ${pub.status}`);
+const cr = await call(T.op, 'POST', '/documents/change-requests', { documentId: docId, existingRequirement: 'a', proposedChange: 'b', reason: 'c' });
+const crId = cr.data.id;
+const tpl = await call(T.admin, 'POST', '/forms/templates', { title: 'Calibration log', controlNumber: 'FR-01', fields: [{ fieldKey: 'reading', label: 'Reading', type: 'TEXT', required: true }], approverId: U.ceo });
+const tplId = tpl.data.id;
+const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+const up = (token, path, buf, type, name) => { const f = new FormData(); f.append('file', new Blob([buf], { type }), name); return call(token, 'POST', path, f, {}, true); };
+const fileUp = await up(T.admin, `/files/documents/${docId}`, pdf, 'application/pdf', 'evidence.pdf');
+const fileId = fileUp.data.id;
+const finding = await call(T.op, 'POST', '/findings', { source: 'NONCONFORMANCE', severity: 'MINOR', title: 't', description: 'd' });
+const notif = (await call(T.ceo, 'GET', '/notifications')).data;
+const notifId = Array.isArray(notif) && notif[0]?.id;
+const tasks = (await call(T.ceo, 'GET', '/training/tasks')).data;
+const taskId = Array.isArray(tasks) && tasks[0]?.id;
+note(`setup ids: doc=${!!docId} version=${!!versionId} cr=${!!crId} tpl=${!!tplId} file=${!!fileId} finding=${!!finding.data.id} notif=${!!notifId} task=${!!taskId}`);
+
+// ---------- A01 Broken access control: cross-company (IDOR) ----------
+const idor = [
+  ['GET', `/documents/${docId}`], ['PUT', `/documents/procedures/${docId}`, { title: 'x', controlNumber: 'x', versionLabel: 'x', revisionNumber: 1, preparedByEmail: 'admin@globex.com', reviewedByEmail: 'admin@globex.com', approvedByEmail: 'admin@globex.com' }],
+  ['POST', `/documents/${docId}/submit`], ['GET', `/documents/change-requests/${crId}`], ['POST', `/documents/change-requests/${crId}/review`, { decision: 'ACCEPTED', comment: 'x' }],
+  ['POST', `/documents/change-requests/${crId}/incorporate`, {}], ['POST', `/documents/versions/${versionId}/decision`, { decision: 'APPROVED' }],
+  ['POST', `/documents/versions/${versionId}/publish`, {}], ['GET', `/forms/templates/${tplId}`], ['PUT', `/forms/templates/${tplId}`, { title: 'x', controlNumber: 'x', fields: [] }],
+  ['POST', `/forms/templates/${tplId}/submit`, { approverId: U.gx }], ['GET', `/files/${fileId}/download`],
+  ['PATCH', `/notifications/${notifId}/read`], ['PATCH', `/training/tasks/${taskId}/complete`], ['GET', `/findings/${finding.data.id}`],
+  ['GET', `/tenant-admin/members/${U.admin}`], ['PUT', `/tenant-admin/members/${U.admin}`, { role: 'MEMBER' }], ['DELETE', `/tenant-admin/members/${U.viewer}`],
+];
+for (const [m, p, b] of idor) {
+  const r = await call(T.gx, m, p, b);
+  check(`globex admin ${m} ${p.replace(/[0-9a-f-]{36}/g, ':id')} denied`, [403, 404, 400].includes(r.status), `${r.status} ${r.text.slice(0, 120)}`);
+}
+const gxUp = await up(T.gx, `/files/documents/${docId}`, pdf, 'application/pdf', 'x.pdf');
+check('globex upload to acme document denied', gxUp.status === 404, gxUp.status);
+const gxRec = await call(T.gx, 'POST', '/forms/records', { templateId: tplId, values: {} });
+check('globex record against acme template denied', [400, 403, 404, 409].includes(gxRec.status), gxRec.status + ' ' + gxRec.text.slice(0, 100));
+const gxProc = await call(T.gx, 'POST', '/documents/procedures', { tenantSlug: 'acme', title: 'x', controlNumber: 'GX-1', versionLabel: 'r', revisionNumber: 1, preparedByEmail: 'admin@globex.com', reviewedByEmail: 'admin@globex.com', approvedByEmail: 'admin@globex.com' });
+check('tenantSlug in body cannot create in another company', gxProc.status !== 201 || (await db.query('SELECT t.subdomain FROM "Document" d JOIN "Tenant" t ON t.id=d."tenantId" WHERE d."controlNumber"=$1', ['GX-1'])).rows[0]?.subdomain === 'globex', gxProc.status);
+const gxProc2 = await call(T.gx, 'POST', '/documents/procedures', { title: 'x', controlNumber: 'GX-2', versionLabel: 'r', revisionNumber: 1, preparedByEmail: 'tenant.admin@acme.com', reviewedByEmail: 'admin@globex.com', approvedByEmail: 'admin@globex.com' });
+check('cannot assign another company user as Prepared By', gxProc2.status === 400 || gxProc2.status === 404, gxProc2.status);
+for (const [name, path] of [['documents', '/documents'], ['change requests', '/documents/change-requests'], ['form templates', '/forms/templates'], ['records', '/forms/records'], ['directory', '/directory/people'], ['audit log', '/audit-logs'], ['notifications', '/notifications'], ['approvals', '/documents/approvals'], ['findings', '/findings']]) {
+  const r = await call(T.gx, 'GET', path);
+  const leaked = JSON.stringify(r.data).includes('acme') || JSON.stringify(r.data).includes(docId);
+  check(`globex list ${name} has no Acme data`, r.status === 200 && !leaked, `${r.status} leaked=${leaked}`);
+}
+
+// ---------- A01: vertical (role) checks inside Acme ----------
+for (const [m, p, b] of [['GET', '/tenant-admin/members'], ['POST', '/tenant-admin/members', { email: 'x@acme.com', role: 'Tenant Admin', designation: 'x' }], ['PUT', `/tenant-admin/members/${U.viewer}`, { role: 'Tenant Admin' }], ['GET', '/platform-admin/tenants'], ['POST', '/platform-admin/tenants', { name: 'e', slug: 'e', subdomain: 'e' }]]) {
+  const r = await call(T.viewer, m, p, b);
+  check(`viewer ${m} ${p.replace(/[0-9a-f-]{36}/g, ':id')} denied`, r.status === 403, r.status);
+}
+const tAdminPA = await call(T.admin, 'GET', '/platform-admin/tenants');
+check('tenant admin cannot use platform console', tAdminPA.status === 403, tAdminPA.status);
+const viewerPublish = await call(T.viewer, 'POST', `/documents/versions/${versionId}/publish`, {});
+check('viewer cannot publish documents', [403, 409].includes(viewerPublish.status), viewerPublish.status);
+const viewerDecide = await call(T.viewer, 'POST', `/documents/versions/${versionId}/decision`, { decision: 'APPROVED' });
+check('non-assigned user cannot approve', [403, 409, 404].includes(viewerDecide.status), viewerDecide.status);
+check('SEC-09 plain employee cannot read the audit log', (await call(T.viewer, 'GET', '/audit-logs')).status === 403);
+check('SEC-09 Management Representative can read the audit log', (await call(T.mr, 'GET', '/audit-logs')).status === 200);
+check('SEC-09 Tenant Admin can read the audit log', (await call(T.admin, 'GET', '/audit-logs')).status === 200);
+const viewerCRreview = await call(T.viewer, 'POST', `/documents/change-requests/${crId}/review`, { decision: 'ACCEPTED', comment: 'x' });
+check('viewer cannot review change requests', [403, 400].includes(viewerCRreview.status), viewerCRreview.status);
+// Self-escalation via member update
+const selfUp = await call(T.admin, 'PUT', `/tenant-admin/members/${U.admin}`, { role: 'MEMBER' });
+check('tenant admin cannot demote self (lockout guard)', selfUp.status === 403, selfUp.status);
+const massAssign = await call(T.admin, 'PUT', `/tenant-admin/members/${U.viewer}`, { isPlatformAdmin: true, tenantId: (await db.query(`SELECT id FROM "Tenant" WHERE subdomain='globex'`)).rows[0].id, status: 'ACTIVE' });
+const v = (await db.query('SELECT "isPlatformAdmin", "tenantId" FROM "User" WHERE id=$1', [U.viewer])).rows[0];
+check('mass assignment: isPlatformAdmin / tenantId ignored', !v.isPlatformAdmin && massAssign.status < 500, JSON.stringify(v));
+const newMember = await call(T.admin, 'POST', '/tenant-admin/members', { email: 'admin@globex.com', role: 'MEMBER', designation: 'x' });
+check('SEC-11 invite of another company\'s email gives a neutral message', newMember.status === 409 && !/already exists|another (company|tenant)/i.test(newMember.data.message), newMember.data.message);
+const sameMember = await call(T.admin, 'POST', '/tenant-admin/members', { email: 'ceo@acme.com', role: 'MEMBER', designation: 'x' });
+check('invite of an existing own member says so', sameMember.status === 409 && /already a member/.test(sameMember.data.message), sameMember.data.message);
+// Platform admin powers over customer data
+const paDl = await fetch(`${API}/files/${fileId}/download`, { headers: { authorization: `Bearer ${T.pa}` } });
+if (paDl.status === 200) note('Platform Admin can download any company\'s evidence files');
+const paDoc = await call(T.pa, 'GET', `/documents/${docId}`);
+if (paDoc.status === 200) note('Platform Admin can read any company\'s documents');
+const paLog = await call(T.pa, 'GET', '/audit-logs');
+if (paLog.status === 200) note(`Platform Admin audit log view spans all companies (${paLog.data.length} entries)`);
+
+// ---------- A02 / A07 Authentication and tokens ----------
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const [h, p] = T.ceo.split('.');
+const claims = JSON.parse(Buffer.from(p, 'base64url').toString());
+note(`token claims: ${Object.keys(claims).join(', ')}; lifetime ${(claims.exp - claims.iat) / 3600} h; alg ${JSON.parse(Buffer.from(h, 'base64url')).alg}`);
+const none = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ ...claims, isTenantAdmin: true })}.`;
+check('alg=none token rejected', (await call(none, 'GET', '/auth/me')).status === 401);
+const tampered = `${h}.${b64({ ...claims, isTenantAdmin: true, tenantId: claims.tenantId })}.${T.ceo.split('.')[2]}`;
+check('tampered payload rejected', (await call(tampered, 'GET', '/tenant-admin/members')).status === 401);
+const sign = (payload, secret) => { const hd = b64({ alg: 'HS256', typ: 'JWT' }); const bd = b64(payload); return `${hd}.${bd}.${crypto.createHmac('sha256', secret).update(`${hd}.${bd}`).digest('base64url')}`; };
+const devForged = sign({ ...claims, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 }, 'development-only-change-this-secret');
+const devRes = await call(devForged, 'GET', '/auth/me');
+check('SEC-16 token forged with the published development secret rejected', devRes.status === 401, devRes.status);
+const expired = sign({ ...claims, iat: 1, exp: 2 }, 'development-only-change-this-secret');
+check('expired token rejected', (await call(expired, 'GET', '/auth/me')).status === 401);
+const crossScope = sign({ ...claims, scope: 'PLATFORM_ADMIN', isPlatformAdmin: true, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 }, 'development-only-change-this-secret');
+check('forged PLATFORM_ADMIN scope for a tenant user rejected (DB re-check)', (await call(crossScope, 'GET', '/platform-admin/tenants')).status !== 200);
+// Sign-out does not revoke
+const before = await call(T.ceo, 'GET', '/auth/me');
+note(`no server-side sign-out: a copied token stays valid until it expires (GET /auth/me -> ${before.status}); there is no logout endpoint`);
+// Brute force / lockout (SEC-03), enumeration (SEC-11), sign-in logging (SEC-12). TRUST_PROXY=1 lets tests vary the address.
+const attempt = (email, password, ip, subdomain = 'acme') => call(null, 'POST', '/auth/tenant/login', { subdomain, email, password }, { 'x-forwarded-for': ip });
+const statuses = [];
+for (let i = 0; i < 6; i++) statuses.push((await attempt('ceo@acme.com', `wrong-${i}`, '203.0.113.10')).status);
+check('SEC-03 five wrong passwords are 401, the sixth is 429', statuses.slice(0, 5).every((x) => x === 401) && statuses[5] === 429, statuses.join(','));
+// Timestamps are stored in UTC without a zone, so compare inside the database.
+const lockedRow = (await db.query(`SELECT extract(epoch from ("lockedUntil" - (now() at time zone 'utc')))::int AS secs FROM "User" WHERE email=$1`, ['ceo@acme.com'])).rows[0];
+check('SEC-03 account locked in the database for about 15 minutes', lockedRow.secs > 14 * 60 && lockedRow.secs <= 15 * 60, `${lockedRow.secs} s`);
+const correctElsewhere = await attempt('ceo@acme.com', PASSWORD, '198.51.100.7');
+check('SEC-03 correct password from a new address is refused while locked', correctElsewhere.status === 429, correctElsewhere.status);
+const lockMsg = (await attempt('ceo@acme.com', 'x', '198.51.100.8')).data.message;
+const unknownStatuses = [];
+for (let i = 0; i < 6; i++) unknownStatuses.push((await attempt('nobody@acme.com', `wrong-${i}`, '203.0.113.20')).status);
+check('SEC-11 unknown email behaves the same: five 401s then 429', unknownStatuses.slice(0, 5).every((x) => x === 401) && unknownStatuses[5] === 429, unknownStatuses.join(','));
+const unknownMsg = (await attempt('nobody@acme.com', 'x', '203.0.113.20')).data.message;
+check('SEC-11 same 429 message for locked and unknown accounts', lockMsg === unknownMsg, `${lockMsg} | ${unknownMsg}`);
+// Spread across addresses: the database lockout still applies.
+for (let i = 0; i < 5; i++) await attempt('operator@acme.com', `wrong-${i}`, `192.0.2.${i + 1}`);
+check('SEC-03 lockout holds when guesses come from 5 different addresses', (await attempt('operator@acme.com', PASSWORD, '192.0.2.99')).status === 429);
+await db.query(`UPDATE "User" SET "lockedUntil" = now() - interval '1 minute' WHERE email = 'operator@acme.com'`);
+check('SEC-03 sign-in works again once the lock has expired', (await attempt('operator@acme.com', PASSWORD, '192.0.2.100')).status === 201);
+const opRow = (await db.query('SELECT "failedLoginCount", "lockedUntil" FROM "User" WHERE email=$1', ['operator@acme.com'])).rows[0];
+check('SEC-03 successful sign-in resets the counter', opRow.failedLoginCount === 0 && opRow.lockedUntil === null, JSON.stringify(opRow));
+// Timing: unknown accounts now cost the same bcrypt comparison.
+const time = async (email, ip) => { const s = process.hrtime.bigint(); await attempt(email, 'nope', ip); return Number(process.hrtime.bigint() - s) / 1e6; };
+let knownT = 0, unknownT = 0;
+for (let i = 0; i < 4; i++) { knownT += await time('management.rep@acme.com', `198.51.100.${30 + i}`); unknownT += await time(`ghost${i}@acme.com`, `198.51.100.${40 + i}`); }
+check('SEC-11 login timing no longer reveals accounts (within 35%)', Math.abs(knownT - unknownT) / Math.max(knownT, unknownT) < 0.35, `known ${(knownT / 4).toFixed(0)} ms, unknown ${(unknownT / 4).toFixed(0)} ms`);
+await db.query(`UPDATE "User" SET "failedLoginCount" = 0 WHERE email = 'management.rep@acme.com'`);
+// Sign-in events in the audit log.
+const signIns = (await db.query(`SELECT action, count(*)::int AS n FROM "AuditLog" WHERE action LIKE 'LOGIN_%' OR action = 'ACCOUNT_LOCKED' GROUP BY action`)).rows;
+const by = Object.fromEntries(signIns.map((r) => [r.action, r.n]));
+check('SEC-12 sign-in success, failure, block, and lockout are logged', by.LOGIN_SUCCEEDED > 0 && by.LOGIN_FAILED > 0 && by.LOGIN_BLOCKED > 0 && by.ACCOUNT_LOCKED >= 2, JSON.stringify(by));
+const failEntry = (await db.query(`SELECT details FROM "AuditLog" WHERE action='LOGIN_FAILED' ORDER BY "createdAt" DESC LIMIT 1`)).rows[0].details;
+check('SEC-12 failed sign-in records the address', typeof failEntry.address === 'string' && failEntry.address.length > 0, JSON.stringify(failEntry));
+note(`no server-side sign-out yet: a copied token stays valid until it expires (SEC-06, batch 2)`);
+note(`11 seeded accounts now use SEED_PASSWORD; ChangeMe123! is refused by the seed`);
+// Password hash leakage anywhere
+const bodies = [];
+for (const [t, p] of [[T.admin, '/tenant-admin/members'], [T.admin, `/documents/${docId}`], [T.admin, '/directory/people'], [T.admin, '/documents/approvals'], [T.pa, '/platform-admin/tenants'], [T.admin, '/auth/me'], [T.admin, '/findings'], [T.admin, '/audit-logs']]) bodies.push((await call(t, 'GET', p)).text);
+const pt = (await call(T.pa, 'GET', '/platform-admin/tenants')).data;
+if (Array.isArray(pt) && pt[0]) bodies.push((await call(T.pa, 'GET', `/platform-admin/tenants/${pt[0].id}`)).text);
+check('no password hashes in any response', !bodies.some((b) => /\$2[aby]\$/.test(b) || b.includes('passwordHash')));
+const docText = bodies[1];
+const userFields = docText.match(/"user":\{[^}]*\}/)?.[0] ?? '';
+note(`document detail embeds full user rows: ${userFields.slice(0, 200)}`);
+
+// ---------- A05 Security misconfiguration ----------
+const root = await fetch(API + '/', { headers: { Origin: 'https://evil.example' } });
+check('SEC-07 CORS gives no access to evil.example', !root.headers.get('access-control-allow-origin'), root.headers.get('access-control-allow-origin'));
+const okOrigin = await fetch(API + '/', { headers: { Origin: 'http://localhost:3001' } });
+check('SEC-07 CORS allows the configured frontend', okOrigin.headers.get('access-control-allow-origin') === 'http://localhost:3001', okOrigin.headers.get('access-control-allow-origin'));
+const pre = await fetch(API + '/documents', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' } });
+check('SEC-07 preflight from evil.example gets no CORS approval', !pre.headers.get('access-control-allow-origin'), `${pre.status} ${pre.headers.get('access-control-allow-origin')}`);
+const hdrs = Object.fromEntries((await fetch(API + '/')).headers);
+check('SEC-08 API sends security headers and no X-Powered-By', !hdrs['x-powered-by'] && hdrs['strict-transport-security'] && hdrs['x-content-type-options'] === 'nosniff' && hdrs['x-frame-options'] && hdrs['content-security-policy'], JSON.stringify(hdrs));
+{ const fh = Object.fromEntries((await fetch(`${WEB}/login`)).headers);
+  check('SEC-08 frontend sends CSP, frame, nosniff, HSTS headers and no X-Powered-By', !fh['x-powered-by'] && /frame-ancestors 'none'/.test(fh['content-security-policy'] ?? '') && /connect-src 'self' http:\/\/localhost:3000/.test(fh['content-security-policy'] ?? '') && fh['x-frame-options'] === 'DENY' && fh['x-content-type-options'] === 'nosniff' && fh['strict-transport-security'], JSON.stringify(fh)); }
+const bad = await call(T.admin, 'POST', '/findings', '{"source":', { 'content-type': 'application/json' }, true);
+check('malformed JSON gives 400 without stack trace', bad.status === 400 && !/at \w+ \(|node_modules/.test(bad.text), bad.status + ' ' + bad.text.slice(0, 120));
+const big = await call(T.admin, 'POST', '/findings', JSON.stringify({ source: 'NONCONFORMANCE', severity: 'MINOR', title: 't', description: 'x'.repeat(200_000) }), { 'content-type': 'application/json' }, true);
+note(`200 KB JSON body -> ${big.status} (default body limit)`);
+const huge = await call(T.admin, 'POST', '/forms/records', JSON.stringify({ templateId: tplId, values: { reading: 'x'.repeat(90_000) } }), { 'content-type': 'application/json' }, true);
+note(`90 KB record value -> ${huge.status}`);
+const unknownRoute = await call(null, 'GET', '/.env');
+check('/.env not served', unknownRoute.status === 404 && !unknownRoute.text.includes('DATABASE_URL'));
+
+// ---------- A03 Injection ----------
+const sqli = await call(T.admin, 'GET', `/documents/${encodeURIComponent("' OR 1=1 --")}`);
+check('SQL-like id handled safely', [400, 404].includes(sqli.status), sqli.status);
+const nosql = await call(null, 'POST', '/auth/tenant/login', { subdomain: 'acme', email: { contains: '@' }, password: 'x' });
+check('operator object in login email rejected', nosql.status === 400, nosql.status);
+const nosql2 = await call(null, 'POST', '/auth/tenant/login', { subdomain: { not: 'x' }, email: 'ceo@acme.com', password: PASSWORD });
+check('operator object in subdomain rejected', nosql2.status === 400, nosql2.status);
+const stored = (await call(T.admin, 'GET', `/documents/${docId}`)).data.title;
+note(`stored title kept as text: ${stored} (React escapes on render; no dangerouslySetInnerHTML in the frontend)`);
+const proto = await call(T.admin, 'POST', '/forms/records', JSON.parse(`{"templateId":"${tplId}","values":{"__proto__":{"polluted":true},"reading":"1"}}`));
+check('prototype pollution attempt has no effect', ({}).polluted === undefined && proto.status < 500, proto.status);
+const badFields = await call(T.admin, 'POST', '/forms/templates', { title: 'x', controlNumber: 'FR-X', fields: [{ fieldKey: { $ne: 1 }, label: 7, type: 'NOPE' }] });
+note(`form template with invalid nested field types -> ${badFields.status} ${badFields.text.slice(0, 100)}`);
+
+// ---------- Files ----------
+const html = Buffer.from('%PDF-1.4\n<html><script>alert(document.domain)</script></html>');
+const poly = await up(T.admin, `/files/documents/${docId}`, html, 'application/pdf', 'poly.pdf');
+if (poly.status === 201) { const r = await fetch(`${API}/files/${poly.data.id}/download`, { headers: { authorization: `Bearer ${T.admin}` } }); check('SEC-13 downloads are nosniff, sandboxed attachments', r.headers.get('x-content-type-options') === 'nosniff' && /sandbox/.test(r.headers.get('content-security-policy') ?? '') && /^attachment/.test(r.headers.get('content-disposition') ?? ''), JSON.stringify(Object.fromEntries(r.headers))); }
+const svg = await up(T.admin, `/files/documents/${docId}`, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'image/png', 'x.png');
+check('SVG disguised as PNG rejected', svg.status === 400, svg.status);
+const crlf = await up(T.admin, `/files/documents/${docId}`, pdf, 'application/pdf', 'a"\r\nSet-Cookie: x=1.pdf');
+if (crlf.status === 201) { const r = await fetch(`${API}/files/${crlf.data.id}/download`, { headers: { authorization: `Bearer ${T.admin}` } }); check('filename header injection neutralised', !r.headers.get('set-cookie'), r.headers.get('content-disposition')); }
+const trav = await up(T.admin, `/files/documents/${docId}`, pdf, 'application/pdf', '../../../../etc/passwd.pdf');
+check('path traversal filename stored safely', trav.status === 201 && !String(trav.data.storageKey ?? '').includes('..'), JSON.stringify(trav.data).slice(0, 160));
+if (trav.status === 201) note(`upload response includes storageKey=${trav.data.storageKey} and checksum fields (internal storage path exposed to clients)`);
+
+// ---------- A09 Logging ----------
+const logActions = new Set((await db.query('SELECT DISTINCT action FROM "AuditLog"')).rows.map((r) => r.action));
+note(`sign-in actions in the audit log: ${[...logActions].filter((a) => /LOGIN|LOCKED/.test(a)).join(', ')}`);
+// Credential stuffing from one address across many emails: the address is blocked after 30 failures.
+const stuff = [];
+for (let i = 0; i < 31; i++) stuff.push((await attempt(`user${i}@acme.com`, 'x', '203.0.113.99')).status);
+check('SEC-03 one address is blocked after 30 failures across emails', stuff.slice(0, 30).every((x) => x === 401) && stuff[30] === 429, stuff.slice(-3).join(','));
+check('SEC-03 that block also stops a valid sign-in from the same address', (await attempt('tenant.admin@acme.com', PASSWORD, '203.0.113.99')).status === 429);
+check('SEC-03 other addresses are unaffected', (await attempt('tenant.admin@acme.com', PASSWORD, '203.0.113.100')).status === 201);
+
+await db.end();
+console.log(`\n==== ${out.pass} passed, ${out.fail.length} failed ====`);
+if (out.fail.length) process.exit(1);

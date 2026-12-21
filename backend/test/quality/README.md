@@ -12,9 +12,9 @@ Acme accounts, and the tests create audits, findings, and CAPAs.
 2. Start the backend (`npm run start`).
 3. From `backend/`:
    ```bash
-   QUALITY_TEST_DB=1 node test/quality/fixtures.mjs
-   QUALITY_TEST_DB=1 node test/quality/quality-api.mjs
+   QUALITY_TEST_DB=1 SEED_PASSWORD=<your seed password> node test/quality/fixtures.mjs
+   QUALITY_TEST_DB=1 SEED_PASSWORD=<your seed password> node test/quality/quality-api.mjs
    ```
-   (PowerShell: `$env:QUALITY_TEST_DB=1; node test/quality/fixtures.mjs; node test/quality/quality-api.mjs`)
+   (PowerShell: `$env:QUALITY_TEST_DB=1; $env:SEED_PASSWORD='<your seed password>'; node test/quality/fixtures.mjs; node test/quality/quality-api.mjs`)
 
 The suite expects a freshly seeded database (reference numbers start at 001); reset it before re-running.

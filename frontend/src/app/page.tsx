@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import styles from './page.module.css';
 import { apiGet } from './lib/api';
 import type { MyQualityWork } from './quality/quality-client';
-import { SessionUser, fetchCurrentUser, tokenClaims, useIsClient, useStoredToken } from './lib/session';
+import { SessionUser, canViewAuditLog, fetchCurrentUser, tokenClaims, useIsClient, useStoredToken } from './lib/session';
 
 // ---- Data shapes (only the fields this page reads) ----
 
@@ -161,7 +161,8 @@ function Dashboard({ token }: { token: string }) {
         apiGet<Notification[]>('/notifications'),
         apiGet<TrainingTask[]>('/training/tasks'),
         apiGet<DocumentSummary[]>('/documents'),
-        apiGet<AuditEntry[]>('/audit-logs'),
+        // Only people allowed to read the audit log ask for it; the profile carries the designation.
+        fetchCurrentUser().then((current) => (canViewAuditLog(current ?? claims) ? apiGet<AuditEntry[]>('/audit-logs') : [])),
         apiGet<FormApproval[]>('/forms/approvals'),
         apiGet<MyQualityWork>('/quality/my-work'),
       ]).then(([approvals, reviews, changes, notifications, training, documents, activity, formApprovals, quality]) => {
@@ -174,7 +175,7 @@ function Dashboard({ token }: { token: string }) {
       });
     }
     return () => { cancelled = true; };
-  }, [scope]);
+  }, [scope, claims]);
 
   const user = profile ?? claims;
   if (!user) {
@@ -484,7 +485,7 @@ function TenantHome({ user, data }: { user: SessionUser; data: TenantData | null
           <AttentionList items={attention} loading={attentionLoading} failed={attentionFailed} emptyText="You're all caught up. Nothing needs your action right now." />
           <div className={styles.sideColumn}>
             <RegisterPanel section={sections.documents} />
-            <ActivityPanel section={sections.activity} />
+            {canViewAuditLog(user) && <ActivityPanel section={sections.activity} />}
           </div>
         </div>
       </div>

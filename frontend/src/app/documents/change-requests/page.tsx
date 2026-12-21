@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import styles from './change-requests.module.css';
 import { ChangeRequest, incorporateChangeRequest, listChangeRequests, reviewChangeRequest } from './change-request-client';
@@ -51,7 +52,7 @@ export default function ChangeRequestsPage() {
           <h1>Change requests</h1>
           <p>Review proposed changes to approved documents before they enter the original approval chain.</p>
         </div>
-        <a className={styles.primaryButton} href="/documents/change-requests/new">Initiate change request</a>
+        <Link className={styles.primaryButton} href="/documents/change-requests/new">Initiate change request</Link>
       </header>
       {notice && <div className={styles.notice} role="status">{notice}</div>}
       {loading && <div className={styles.notice}>Loading change requests...</div>}

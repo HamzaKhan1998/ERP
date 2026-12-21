@@ -1,14 +1,16 @@
+import { randomBytes } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 
-/** Used only on a developer's machine when JWT_SECRET is not set. Anyone who can read this code knows it. */
-const DEVELOPMENT_SECRET = 'development-only-change-this-secret';
+/** The old fixed development secret. Anyone who can read this repository knows it, so it is always refused. */
+const PUBLISHED_DEVELOPMENT_SECRET = 'development-only-change-this-secret';
 const MINIMUM_PRODUCTION_LENGTH = 32;
 
 /**
  * The key that signs and verifies login tokens. Whoever knows it can create a valid token
  * for any account, so with NODE_ENV=production the backend refuses to start unless
- * JWT_SECRET is set to a long, random value. In development it falls back to a fixed
- * secret, with a warning.
+ * JWT_SECRET is set to a long, random value. The old published development secret is refused
+ * everywhere. Without JWT_SECRET outside production, a random secret is generated each time
+ * the backend starts: nobody can forge tokens, and everyone signs in again after a restart.
  */
 export function resolveJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
   const secret = env.JWT_SECRET?.trim();
@@ -23,7 +25,7 @@ export function resolveJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
       );
     }
     if (
-      secret === DEVELOPMENT_SECRET ||
+      secret === PUBLISHED_DEVELOPMENT_SECRET ||
       secret.length < MINIMUM_PRODUCTION_LENGTH
     ) {
       throw new Error(
@@ -33,9 +35,12 @@ export function resolveJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
     return secret;
   }
 
+  if (secret === PUBLISHED_DEVELOPMENT_SECRET) {
+    throw new Error('JWT_SECRET is set to the published development secret; remove it or use a random value.');
+  }
   if (secret) return secret;
   new Logger('Auth').warn(
-    'JWT_SECRET is not set, so login tokens are signed with the development-only secret. Never run like this on a server.',
+    'JWT_SECRET is not set: using a random secret for this run. Sessions end when the backend restarts; set JWT_SECRET to keep them.',
   );
-  return DEVELOPMENT_SECRET;
+  return randomBytes(48).toString('base64');
 }
